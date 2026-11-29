@@ -12,6 +12,7 @@ const person = { beneficiaryId: '22222222-2222-4222-8222-222222222222', firstNam
 const account = { accountId: '33333333-3333-4333-8333-333333333333', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, status: 'PENDING', revision: 1 }
 const newAccount = { ...account, accountId: '77777777-7777-4777-8777-777777777777', firstName: 'Ana', lastName: 'Salvador' }
 const newPersonId = '88888888-8888-4888-8888-888888888888'
+const submittedAt = '2026-11-29T18:00:00.000Z'
 const intake = { intakeId: newAccount.accountId, kind: 'REGISTRATION', status: 'SUBMITTED', revision: 1, details: { ...newAccount, address: '20 Fixture Street', sex: 'FEMALE' },
   files: [{ fileId: '99999999-9999-4999-8999-999999999999', documentType: 'VALID_ID', originalFileName: 'Synthetic ID.png', mimeType: 'image/png', isPhotoId: true }], faceCheck: { result: 'NOT_CHECKED' } }
 const user = { userId: '44444444-4444-4444-8444-444444444444', fullName: 'Fixture Reviewer', employeeId: 'SYS-TEST', role: 'SYSTEM_ADMIN', barangayId: barangay.barangayId, isActive: true, totpEnabled: true }
@@ -21,8 +22,8 @@ const root=createRoot(document.getElementById('root')),noop=()=>{},user={...${JS
 root.render(React.createElement(Page,{session:{user,accessToken:'fixture'},onLogout:noop,onNavigate:path=>location.assign('/__mobile-link'+new URL(path,location.origin).search),onSessionExpired:()=>{throw Error('Unexpected session expiry')}}));
 </script></body></html>`
 const vite = await createServer({ root, cacheDir: `${root}/node_modules/.vite-mobile-link`, logLevel: 'error', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://mobile-link.example.test/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{ name: 'mobile-link-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__mobile-link')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, fixture)) }) } }] })
-let browser, listFailures = 1, conflict = true, configured = true, mutations = 0
-let accounts = [{ ...account }]
+let browser, listFailures = 1, detailFailures = 1, evidenceFailures = 1, conflict = true, configured = true, mutations = 0
+let accounts = [{ ...account, createdAt: submittedAt }]
 const errors = []
 const pagination = items => ({ page: 1, pageSize: 20, total: items.length, totalPages: items.length ? 1 : 0 })
 try {
@@ -34,7 +35,10 @@ try {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/v1', '')
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: { code: 'FIXTURE_ERROR', message: data } }) })
     if (path === '/mobile-account-requests/summary') return respond({ pendingCount: accounts.filter(item => item.status === 'PENDING').length })
-    if (path === `/mobile-account-requests/intakes/${intake.intakeId}`) return respond({ intake })
+    if (path === `/mobile-account-requests/intakes/${intake.intakeId}`) {
+      if (evidenceFailures-- > 0) return respond('Could not load the submitted evidence.', 503)
+      return respond({ intake })
+    }
     if (path.endsWith('/face-check')) {
       assert.equal(route.request().postDataJSON().revision, 1)
       return respond({ revision: 2, result: 'MATCHED', source: 'PHOTO_ID', beneficiaryId: null })
@@ -67,7 +71,10 @@ try {
       await new Promise(resolve => setTimeout(resolve, 200))
       return respond({ account: saved })
     }
-    if (path === `/mobile-account-requests/${newAccount.accountId}`) return respond({ account: accounts.find(item => item.accountId === newAccount.accountId) })
+    if (path === `/mobile-account-requests/${newAccount.accountId}`) {
+      if (detailFailures-- > 0) return respond('Could not load the request.', 503)
+      return respond({ account: accounts.find(item => item.accountId === newAccount.accountId) })
+    }
     if (path === '/beneficiaries') {
       const items = url.searchParams.get('search') === newAccount.lastName ? [] : [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }]
       return respond({ beneficiaries: items, pagination: pagination(items) })
@@ -89,6 +96,8 @@ try {
   const initialRow = outer.getByRole('button', { name: /Maria Santos.*Review request/ })
   await expect(initialRow).toBeVisible()
   assert.ok((await initialRow.boundingBox()).width > (await outer.boundingBox()).width * 0.9)
+  await expect(initialRow.getByText('Registration', { exact: true })).toBeVisible()
+  await expect(initialRow.locator('time')).toHaveText(/30/)
   await expect(outer.getByText('Choose a request to compare', { exact: false })).toHaveCount(0)
   await page.screenshot({ path: `${artifacts}/inbox-1440.png`, fullPage: true })
   await initialRow.click()
@@ -144,11 +153,17 @@ try {
   await page.keyboard.press('Escape'); await expect(outer).not.toBeVisible()
   accounts.push({ ...newAccount, intakes: [{ intakeId: intake.intakeId }] })
   await page.goto(`${origin}/__mobile-link?mobileRequest=${newAccount.accountId}&requestType=REGISTRATION`)
+  await expect(outer.getByRole('alert')).toContainText('Could not load the request')
+  await outer.getByRole('button', { name: 'Retry request' }).click()
+  await expect(outer.getByRole('alert')).toContainText('Could not load the submitted evidence')
+  await outer.getByRole('button', { name: 'Retry evidence' }).click()
   await expect(outer.getByText('No records found.', { exact: false })).toBeVisible()
   await outer.getByRole('button', { name: 'Preview', exact: true }).click()
   const preview = page.getByRole('dialog', { name: 'Document preview', exact: true })
   await expect(preview.getByRole('img')).toBeVisible()
-  await preview.getByRole('button', { name: 'Close document preview' }).click()
+  await page.keyboard.press('Escape')
+  await expect(preview).not.toBeVisible()
+  await expect(outer).toBeVisible()
   await expect(outer.getByRole('button', { name: 'Register and link beneficiary', exact: true })).toBeDisabled()
   await outer.getByRole('button', { name: 'Check face against photo ID' }).click()
   await expect(outer.getByText('Face check passed for this action')).toBeVisible()
@@ -161,6 +176,13 @@ try {
   await expect(registration.getByLabel('Sex', { exact: true })).toHaveValue('FEMALE')
   await expect(registration.getByLabel('Complete address')).toHaveValue('20 Fixture Street')
   await registration.getByRole('button', { name: 'Review beneficiary details' }).click()
+  await registration.getByText('View submitted evidence', { exact: true }).click()
+  await registration.getByRole('button', { name: 'Preview', exact: true }).click()
+  await expect(preview.getByRole('img')).toBeVisible()
+  await preview.getByRole('button', { name: 'Close document preview' }).click()
+  await expect(registration).toBeVisible()
+  await registration.getByText('View submitted evidence', { exact: true }).click()
+  await expect(registration.getByRole('button', { name: 'Register and link beneficiary' })).toBeInViewport()
   await registration.getByRole('button', { name: 'Register and link beneficiary' }).click()
   assert.equal(mutations, 2)
   await registration.getByLabel('Evidence checked').fill('Checked the official birth record and account ownership.')
@@ -170,10 +192,26 @@ try {
   await expect(outer).not.toBeVisible()
   await expect(page).toHaveURL(new RegExp(`beneficiary=${newPersonId}`))
   assert.equal(mutations, 3)
+
+  accounts.push(...Array.from({ length: 12 }, (_, index) => ({ ...account, accountId: `slide-fixture-${index}`, firstName: 'List', lastName: `Fixture ${index + 1}`, status: 'REJECTED', createdAt: submittedAt })))
+  await page.goto(`${origin}/__mobile-link`)
+  await trigger.click()
+  const statusFilter = outer.getByLabel('Request status')
+  await statusFilter.selectOption('REJECTED')
+  const returnRow = outer.getByRole('button', { name: /List Fixture 10.*Review request/ })
+  await returnRow.scrollIntoViewIfNeeded()
+  const list = outer.getByRole('list', { name: 'Submitted requests' })
+  const scrollTop = await list.evaluate(items => items.parentElement.scrollTop)
+  assert.ok(scrollTop > 0)
+  await returnRow.evaluate(row => row.click())
+  await outer.getByRole('button', { name: 'Back to requests' }).click()
+  await expect(statusFilter).toHaveValue('REJECTED')
+  await expect(returnRow).toBeFocused()
+  assert.equal(await list.evaluate(items => items.parentElement.scrollTop), scrollTop)
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
     await expect(trigger).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: full-width inbox, pending badge, direct request links, evidence previews, face-review gate, prefill, correction, and desktop and mobile layouts. APIs mocked; no live account changed.')
+  console.log('Passed: full-width inbox, pending badge, request and evidence retries, evidence previews in review and registration, prefill, correction, and list position restoration. APIs mocked.')
 } finally { await browser?.close(); await vite.close() }

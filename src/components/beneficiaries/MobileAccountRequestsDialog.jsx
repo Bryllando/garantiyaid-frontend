@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { SkeletonRows } from '../ui/skeleton.jsx'
@@ -7,6 +7,7 @@ import { BurialIntakeReview, IntakeCorrectionTargets, IntakeEvidence } from './M
 
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
 const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
+const submissionDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
 
 function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister }) {
   const [search, setSearch] = useState(account.lastName)
@@ -20,6 +21,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const [identityChecked, setIdentityChecked] = useState(false)
   const [intake, setIntake] = useState(null)
   const [intakeError, setIntakeError] = useState('')
+  const [intakeReload, setIntakeReload] = useState(0)
   const [checkingFace, setCheckingFace] = useState(false)
   const [correctionTargets, setCorrectionTargets] = useState([])
   const intakeId = account.intakes?.[0]?.intakeId
@@ -35,7 +37,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       else setIntakeError(getAuthErrorMessage(failure))
     })
     return () => { active = false }
-  }, [intakeId, token, onSessionExpired])
+  }, [intakeId, token, onSessionExpired, intakeReload])
 
   useEffect(() => {
     if (account.status !== 'PENDING') return
@@ -93,13 +95,13 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       <p className="mt-1 text-sm text-copy">Birth date: <strong>{date(account.birthDate)}</strong></p>
     </div>
     {intake ? <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} /> : intakeId && !intakeError && <SkeletonRows label="Loading submitted evidence" rows={2} />}
-    {intakeError && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-brand-red">{intakeError}</p>}
+    {intakeError && <div className="rounded-lg bg-danger-soft p-3 text-sm text-brand-red"><p role="alert">{intakeError}</p>{!intake && <button type="button" className="ga-btn-secondary mt-3" onClick={() => { setIntakeError(''); setIntakeReload(value => value + 1) }}>Retry evidence</button>}</div>}
     {account.status !== 'PENDING' ? <div className="mt-5 rounded-lg border border-line p-4">
       <h4 className="font-semibold">{account.status === 'LINKED' ? 'Linked beneficiary record' : 'Correction requested'}</h4>
       {account.beneficiary && <><p className="mt-2 text-sm">{fullName(account.beneficiary)} · {date(account.beneficiary.birthDate)}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => onOpenRecord(account.beneficiaryId)}>Open beneficiary record<Icon name="arrowRight" className="size-4" /></button></>}
-      {account.status === 'LINKED' && <p className="mt-3 text-sm">Identity review: {account.identityStatus === 'MATCHED' ? 'Face matched ? Pending admin approval' : account.identityStatus?.toLowerCase()}</p>}
+      {account.status === 'LINKED' && <p className="mt-3 text-sm">Identity review: {account.identityStatus === 'MATCHED' ? 'Face matched · Pending admin approval' : account.identityStatus?.toLowerCase()}</p>}
       {isAdmin && account.identityStatus === 'MATCHED' && <div className="mt-3 flex flex-wrap gap-2"><p className="w-full text-sm">Review the photo ID in the linked beneficiary record before approving.</p><button className="ga-btn-primary" onClick={() => setDecision({ type: 'APPROVE' })}>Approve verified identity</button><button className="ga-btn-secondary" onClick={() => setDecision({ type: 'RETURN' })}>Return for correction</button></div>}
-      <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-copy">{account.reviewNote}</p>
+      {account.reviewNote && account.reviewNote !== intake?.correction?.note && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-copy">{account.reviewNote}</p>}
     </div> : <>
       <section className="rounded-xl border border-line px-4 py-4 sm:p-5" aria-label="Record match">
       <h4 className="font-semibold text-ink">Record match</h4>
@@ -127,7 +129,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
         <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets([]); setDecision({ type: 'REJECT' }) }}>Request correction</button>
         {selected ? <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>
-          : <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || !results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account)}>Register and link beneficiary</button>}
+          : <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || !results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
       </div>
     </>}
     <ConfirmationDialog open={Boolean(decision)} onCancel={() => setDecision(null)} onConfirm={confirm} error={decisionError}
@@ -145,7 +147,9 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
 export default function MobileAccountRequestsDialog({ isAdmin, token, barangays, initialRequestId, initialRequestType, onClose, onNavigate, onSessionExpired, onRegister, onChanged }) {
   const dialogRef = useRef(null)
   const backRef = useRef(null)
-  const rowRef = useRef(null)
+  const statusRef = useRef(null)
+  const listRef = useRef(null)
+  const returnPosition = useRef(null)
   const [type, setType] = useState(initialRequestType === 'BURIAL' ? 'BURIAL' : 'REGISTRATION')
   const [status, setStatus] = useState('PENDING')
   const [page, setPage] = useState(1)
@@ -156,21 +160,34 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
   const [selection, setSelection] = useState(() => initialRequestId ? { id: initialRequestId } : null)
   const [detail, setDetail] = useState(null)
   const [detailError, setDetailError] = useState('')
+  const [detailReload, setDetailReload] = useState(0)
   const [notice, setNotice] = useState('')
   const isBurial = type === 'BURIAL'
   const selectedId = selection?.id
   const needsDetail = Boolean(selectedId && !selection.account)
 
   useEffect(() => { dialogRef.current.showModal() }, [])
-  useEffect(() => {
-    if (selectedId) backRef.current?.focus()
-    else if (rowRef.current) dialogRef.current?.querySelector('[data-request-id="' + CSS.escape(rowRef.current) + '"]')?.focus()
-  }, [selectedId])
+  useEffect(() => { if (selectedId) backRef.current?.focus() }, [selectedId])
+  useLayoutEffect(() => {
+    if (selectedId || loading || !returnPosition.current || !listRef.current) return
+    const { id, scrollTop } = returnPosition.current
+    listRef.current.scrollTop = scrollTop
+    const row = id && listRef.current.querySelector(`[data-request-id="${CSS.escape(id)}"]`)
+    const focusTarget = row || statusRef.current
+    focusTarget?.focus({ preventScroll: true })
+    returnPosition.current = null
+  }, [selectedId, loading])
   useEffect(() => {
     let active = true
     const load = isBurial ? requestMobileBurialIntakes : requestMobileAccounts
     load(token, { status, page })
-      .then(result => { if (active) { setData(result); setLoading(false) } })
+      .then(result => {
+        if (!active) return
+        const lastPage = Math.max(1, result.pagination.totalPages)
+        if (page > lastPage) { setPage(lastPage); return }
+        setData(result)
+        setLoading(false)
+      })
       .catch(failure => {
         if (!active) return
         if (isSessionExpiredError(failure)) onSessionExpired()
@@ -188,17 +205,24 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       else setDetailError(getAuthErrorMessage(failure))
     })
     return () => { active = false }
-  }, [token, isBurial, selectedId, needsDetail, onSessionExpired])
+  }, [token, isBurial, selectedId, needsDetail, onSessionExpired, detailReload])
 
   function refresh() { setError(''); setLoading(true); setReload(value => value + 1) }
-  function back() { setSelection(null); setDetail(null); setDetailError('') }
-  function changeFilter(update) { update(); setPage(1); setError(''); setLoading(true) }
+  function back() {
+    returnPosition.current ??= { id: null, scrollTop: 0 }
+    setSelection(null); setDetail(null); setDetailError('')
+  }
+  function openRequest(id, account) {
+    returnPosition.current = { id, scrollTop: listRef.current?.scrollTop ?? 0 }
+    setSelection({ id, account: isBurial ? null : account })
+  }
+  function changeFilter(update) { update(); setPage(1); setError(''); setLoading(true); listRef.current?.scrollTo({ top: 0 }) }
   function reviewed(message) { setNotice(message); back(); refresh(); onChanged?.() }
   function openPath(path) { onClose(); onNavigate(path) }
   const rows = isBurial ? data?.intakes : data?.accounts
   const selected = selection?.account ?? detail
 
-  return <dialog ref={dialogRef} aria-labelledby="mobile-requests-title" onCancel={onClose} className="m-auto max-h-[calc(100dvh-1rem)] w-[min(54rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/55 open:flex sm:max-h-[calc(100dvh-3rem)] sm:w-[min(54rem,calc(100%-3rem))]">
+  return <dialog ref={dialogRef} aria-labelledby="mobile-requests-title" onCancel={event => { if (event.target === event.currentTarget) onClose() }} className="m-auto max-h-[calc(100dvh-1rem)] w-[min(54rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/55 open:flex sm:max-h-[calc(100dvh-3rem)] sm:w-[min(54rem,calc(100%-3rem))]">
     <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
       <div className="min-w-0"><h2 id="mobile-requests-title" className="flex items-center gap-2 text-lg font-bold sm:text-xl"><Icon name="mobile" className="size-5 shrink-0 text-brand-blue" />Mobile account requests</h2>{!selection && <p className="mt-1 text-sm text-copy">Review registrations and burial submissions sent from mobile.</p>}</div>
       <button type="button" aria-label="Close mobile account requests" className="ga-btn-secondary shrink-0 px-3" onClick={onClose}><Icon name="close" className="size-5" /></button>
@@ -208,17 +232,17 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
         <button type="button" ref={backRef} className="ga-btn-secondary" onClick={back}><Icon name="arrowLeft" className="size-4" />Back to requests</button>
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain">
-        {detailError ? <p role="alert" className="p-5 text-sm text-brand-red">{detailError}</p> : !selected ? <SkeletonRows label="Loading request details" rows={3} /> : isBurial ?
+        {detailError ? <div className="p-5"><p role="alert" className="text-sm text-brand-red">{detailError}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => { setDetailError(''); setDetailReload(value => value + 1) }}>Retry request</button></div> : !selected ? <SkeletonRows label="Loading request details" rows={3} /> : isBurial ?
           <BurialIntakeReview intake={selected} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onReviewed={reviewed} onNavigate={openPath} /> :
           <LinkReview account={selected} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={reviewed} onOpenRecord={id => openPath('/beneficiaries?beneficiary=' + encodeURIComponent(id))} />}
       </div>
     </> : <>
       <div className="flex shrink-0 flex-wrap items-end gap-3 border-b border-line bg-slate-50 px-4 py-3 sm:px-6">
         <label className="ga-label flex-1 sm:flex-none">Request type<select className="ga-input mt-1" value={type} onChange={event => changeFilter(() => setType(event.target.value))}><option value="REGISTRATION">Registration</option><option value="BURIAL">Burial</option></select></label>
-        <label className="ga-label flex-1 sm:flex-none">Request status<select className="ga-input mt-1" value={status} onChange={event => changeFilter(() => setStatus(event.target.value))}><option value="PENDING">Needs review</option><option value="LINKED">{isBurial ? 'Completed' : 'Linked accounts'}</option><option value="REJECTED">Correction requested</option></select></label>
+        <label className="ga-label flex-1 sm:flex-none">Request status<select ref={statusRef} className="ga-input mt-1" value={status} onChange={event => changeFilter(() => setStatus(event.target.value))}><option value="PENDING">Needs review</option><option value="LINKED">{isBurial ? 'Completed' : 'Linked accounts'}</option><option value="REJECTED">Correction requested</option></select></label>
         <button type="button" className="ga-btn-secondary sm:ml-auto" onClick={refresh} disabled={loading}><Icon name="reset" className="size-4" />Refresh</button>
       </div>
-      <div className="min-h-0 overflow-y-auto overscroll-contain">
+      <div ref={listRef} className="min-h-0 overflow-y-auto overscroll-contain">
         {notice && <p role="status" className="border-b border-line bg-emerald-50 px-4 py-3 text-sm text-emerald-800 sm:px-6">{notice}</p>}
         {loading ? <SkeletonRows label="Loading account requests" /> : error ? <div role="alert" className="p-5"><p className="text-sm text-brand-red">{error}</p><button type="button" className="ga-btn-secondary mt-3" onClick={refresh}>Try again</button></div> : rows && <>
           {data.mobileAuthenticationConfigured === false && <p className="border-b border-line px-4 py-3 text-sm text-copy sm:px-6">Mobile integration is not connected yet.</p>}
@@ -227,7 +251,19 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
             const id = isBurial ? row.intakeId : account.accountId
             const barangay = barangays.find(item => item.barangayId === account.barangayId)?.barangayName ?? 'Service barangay'
             const submittedAt = row.submittedAt ?? account.intakes?.[0]?.submittedAt ?? account.createdAt
-            return <li key={id}><button type="button" data-request-id={id} onClick={() => { rowRef.current = id; setSelection({ id, account: isBurial ? null : account }) }} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-white px-4 py-4 text-left shadow-xs hover:border-brand-blue/40 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5"><span className="min-w-0 flex-1"><strong className="block break-words font-semibold">{fullName(account)}</strong><span className="mt-1 block text-sm text-copy">{barangay}{submittedAt && (' · ' + date(submittedAt))}</span></span><span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-blue">{isBurial ? 'Review burial request' : 'Review request'}<Icon name="chevronRight" className="size-4 shrink-0" /></span></button></li>
+            return <li key={id}>
+              <button type="button" data-request-id={id} onClick={() => openRequest(id, account)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-white px-4 py-4 text-left shadow-xs hover:border-brand-blue/40 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5">
+                <span className="min-w-0 flex-1">
+                  <strong className="block break-words font-semibold">{fullName(account)}</strong>
+                  <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-copy">
+                    <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium">{isBurial ? 'Burial' : 'Registration'}</span>
+                    <span>{barangay}</span>
+                    {submittedAt && <time dateTime={submittedAt} className="text-muted-copy">{submissionDate.format(new Date(submittedAt))}</time>}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-blue">Review request<Icon name="chevronRight" className="size-4 shrink-0" /></span>
+              </button>
+            </li>
           })}</ul>}
         </>}
       </div>
