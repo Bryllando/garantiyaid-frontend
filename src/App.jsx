@@ -262,7 +262,8 @@ function App() {
   } else if (path === '/reports' || path === '/audit-logs') {
     page = session.accessToken && session.user ? (
       <ReportsAuditPage
-        key={path}
+        key={path === '/reports' ? path + route.search + session.user.userId : path}
+        search={route.search}
         view={path === '/reports' ? 'reports' : 'audit'}
         session={session}
         onLogout={logout}

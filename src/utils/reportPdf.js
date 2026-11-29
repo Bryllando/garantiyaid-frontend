@@ -97,18 +97,19 @@ export async function createReportPdf(document) {
   function table(section) {
     if (!section.rows.length) {
       heading(section.title)
-      paragraph('No records matched this coverage.')
+      paragraph(section.emptyMessage ?? 'No records matched this coverage.')
       return
     }
-    newPage('landscape')
+    const tableOrientation = section.inline ? orientation : 'landscape'
+    if (!section.inline) newPage(tableOrientation)
     const columnWidths = section.widths ?? section.columns.map(() => width() / section.columns.length)
     const unit = width() / columnWidths.reduce((total, value) => total + value, 0)
     const widths = columnWidths.map(value => value * unit)
     const lineHeight = 4.2
     function tableHeader() {
       paragraph(section.title, { size: 13, weight: 'bold', color: [6, 38, 77] })
-      paragraph(`${section.rows.length.toLocaleString('en-PH')} records / Generated ${formatReportDate(document.generatedAt)}`, { size: 8 })
-      paragraph([section.description, section.notice].filter(Boolean).join(' '), { size: 8 })
+      if (!section.inline) paragraph(`${section.rows.length.toLocaleString('en-PH')} records / Generated ${formatReportDate(document.generatedAt)}`, { size: 8 })
+      if (!section.inline || pdf.getNumberOfPages() > 1) paragraph([section.description, section.notice].filter(Boolean).join(' '), { size: 8 })
       font(8, 'bold')
       const labels = section.columns.map(([label], index) => pdf.splitTextToSize(label, widths[index] - 4))
       const height = Math.max(...labels.map(lines => lines.length)) * lineHeight + 5
@@ -124,12 +125,12 @@ export async function createReportPdf(document) {
     tableHeader()
     section.rows.forEach((row, rowIndex) => {
       font(8)
-      const cells = section.columns.map(([, render], index) => pdf.splitTextToSize(String(render(row) ?? 'Not recorded'), widths[index] - 4))
+      const cells = section.columns.map(([, render], index) => pdf.splitTextToSize(String(render(row, rowIndex) ?? 'Not recorded'), widths[index] - 4))
       const lines = Math.max(1, ...cells.map(cell => cell.length))
       let offset = 0
       while (offset < lines) {
         const rowHeight = (lines - offset) * lineHeight + 5
-        if (y + Math.min(rowHeight, 22) > bottom()) { newPage('landscape'); tableHeader() }
+        if (y + Math.min(rowHeight, 22) > bottom()) { newPage(tableOrientation); tableHeader() }
         const available = Math.max(1, Math.floor((bottom() - y - 5) / lineHeight))
         const count = Math.min(lines - offset, available)
         const height = count * lineHeight + 5
@@ -144,7 +145,7 @@ export async function createReportPdf(document) {
         pdf.setDrawColor(216, 226, 238).line(margin, y, pageWidth() - margin, y)
         offset += count
         if (offset < lines) {
-          newPage('landscape')
+          newPage(tableOrientation)
           tableHeader()
           paragraph(`Record ${rowIndex + 1} continued`, { size: 7, gap: 2 })
         }
@@ -173,7 +174,7 @@ export async function createReportPdf(document) {
     const right = pdf.internal.pageSize.getWidth() - margin
     pdf.setDrawColor(216, 226, 238).line(margin, height - 15, right, height - 15)
     font(7, 'normal', [79, 96, 116])
-    pdf.text('GarantiyAid | Prototype review | Simulated wallet amounts', margin, height - 9)
+    pdf.text(document.footer ?? 'GarantiyAid | Prototype review | Simulated wallet amounts', margin, height - 9)
     pdf.text(`Page ${page} of ${total}`, right, height - 9, { align: 'right' })
   }
   return pdf.output('blob')

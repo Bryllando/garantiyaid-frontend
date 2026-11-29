@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
 import ReportEventPicker from '../components/dswd/ReportEventPicker.jsx'
 import DistributionStatusReport from '../components/dswd/DistributionStatusReport.jsx'
+import ProgramBeneficiaryReport from '../components/dswd/ProgramBeneficiaryReport.jsx'
 import { readReportScope, reportDateHelp, reportLocation, reportQuestions, reportStatuses, reportTypes } from '../utils/reportScope.js'
 import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
@@ -69,7 +70,28 @@ function AccessDenied({ session, onLogout, onNavigate }) {
   )
 }
 
-function ReportsPage({ session, onLogout, onNavigate, onSessionExpired }) {
+function ReportsPage({ session, search, onLogout, onNavigate, onSessionExpired }) {
+  const params = new URLSearchParams(search)
+  const section = params.get('section') === 'status' ? 'status'
+    : params.get('section') === 'distributions' || params.has('distribution') || params.has('report') ? 'distributions' : 'programs'
+  const sections = [['programs', 'Program beneficiaries', '/reports'], ['distributions', 'Distribution reports', '/reports?section=distributions'], ['status', 'Event totals', '/reports?section=status']]
+  return <DashboardShell breadcrumbs={['Operations', 'Reports']} currentPath="/reports" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Reports" user={session.user}>
+    <div className="ga-reports-workspace">
+      <header className="ga-page-header border-b border-line pb-5"><h1 className="ga-page-title"><Icon name="reports" className="size-6" />Operational reports</h1></header>
+      <nav aria-label="Report categories" className="mt-4 flex flex-wrap gap-2">
+        {sections.map(([id, label, href]) => <a key={id} href={href} aria-current={section === id ? 'page' : undefined}
+          className={section === id ? 'ga-btn-primary' : 'ga-btn-secondary'}
+          onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(href) } }}>{label}</a>)}
+      </nav>
+      {section === 'programs' && <ProgramBeneficiaryReport session={session} onSessionExpired={onSessionExpired} initialProgramId={params.get('program')} />}
+      {section === 'distributions' && <DistributionReports session={session} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />}
+      {section === 'status' && <DistributionStatusReport token={session.accessToken} onSessionExpired={onSessionExpired} />}
+      <OversightNavigation onNavigate={onNavigate} role={session.user.role} />
+    </div>
+  </DashboardShell>
+}
+
+function DistributionReports({ session, onNavigate, onSessionExpired }) {
   const [scope, setScope] = useState(() => readReportScope(window.location.search))
   const [eventResult, setEventResult] = useState(null)
   const [eventRetry, setEventRetry] = useState(0)
@@ -98,7 +120,9 @@ function ReportsPage({ session, onLogout, onNavigate, onSessionExpired }) {
   const activeFilters = [scope.status && humanize(scope.status), scope.dateFrom && `From ${scope.dateFrom}`, scope.dateTo && `To ${scope.dateTo}`].filter(Boolean)
 
   useEffect(() => {
-    window.history.replaceState(window.history.state, '', reportLocation(scope, window.location.search))
+    const params = new URLSearchParams(window.location.search)
+    params.set('section', 'distributions')
+    window.history.replaceState(window.history.state, '', reportLocation(scope, params))
   }, [scope])
   useEffect(() => () => { requestSerial.current++ }, [])
   useEffect(() => {
@@ -201,21 +225,7 @@ function ReportsPage({ session, onLogout, onNavigate, onSessionExpired }) {
   }
 
   return (
-    <DashboardShell breadcrumbs={['Operations', 'Reports & review', 'Reports']} currentPath="/reports" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Reports" user={session.user}>
-      <div className="ga-reports-workspace">
-      <header className="ga-page-header flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b border-line pb-5">
-        <div className="min-w-0"><h1 className="ga-page-title"><Icon name="reports" className="size-6" />Operational reports</h1><p className="ga-page-copy">Review distribution status or generate a report for selected records.</p></div>
-        <a href="#report-generator-heading" className="ga-btn-primary inline-flex items-center gap-2" onClick={(event) => {
-          if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-          const heading = formRef.current?.querySelector('#report-generator-heading')
-          if (!heading) return
-          event.preventDefault()
-          heading.focus({ preventScroll: true })
-          heading.scrollIntoView({ block: 'start', behavior: 'instant' })
-        }}>Choose a report<Icon name="arrowRight" className="size-4 rotate-90" /></a>
-      </header>
-      <OversightNavigation onNavigate={onNavigate} role={session.user.role} />
-      <DistributionStatusReport key={session.accessToken} token={session.accessToken} onSessionExpired={onSessionExpired} />
+    <>
       {selected && <nav aria-label="Selected event review" className="mt-3 flex flex-wrap gap-x-5">{[
         ...(session.user.role === 'SYSTEM_ADMIN' ? [['Return to event review', `/distributions/manage?event=${encodeURIComponent(scope.distributionId)}`]] : []),
         [selected.deliveryMode === 'PHYSICAL_GOODS' ? 'Review physical release records' : 'Review reconciliation', selected.deliveryMode === 'PHYSICAL_GOODS' ? `/claim-accountability?distribution=${encodeURIComponent(scope.distributionId)}` : `/dswd/ledger?distribution=${encodeURIComponent(scope.distributionId)}`],
@@ -270,8 +280,7 @@ function ReportsPage({ session, onLogout, onNavigate, onSessionExpired }) {
         </div>
       </details>
       <p className="mt-5 border-t border-line pt-4 text-xs leading-5 text-muted-copy">Capstone prototype. Reports are not COA-certified. Wallet amounts are simulated.</p>
-      </div>
-    </DashboardShell>
+    </>
   )
 }
 

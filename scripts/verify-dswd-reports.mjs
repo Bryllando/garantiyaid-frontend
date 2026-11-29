@@ -44,7 +44,13 @@ try {
     const fail = () => route.fulfill({ status: 503, json: { error: { message: 'Fixture service unavailable' } } })
     const number = Number(url.searchParams.get('page') || 1), size = Number(url.searchParams.get('pageSize') || 20)
     let data
-    if (path === '/health') data = { timestamp: new Date().toISOString() }
+    if (path === '/programs') data = { programs: [{ programId: 'program-1', programName: 'Emergency assistance', programCode: 'EA-TEST' }, { programId: 'program-2', programName: 'Education assistance', programCode: 'ED-TEST' }], pagination: pagination(2) }
+    else if (path === '/reports/programs/program-1/beneficiaries' || path === '/reports/programs/program-2/beneficiaries') {
+      if (failReport) return fail()
+      const populated = path.includes('/program-1/')
+      const beneficiaries = populated ? Array.from({ length: 105 }, (_, i) => ({ name: `María Peña Sample ${String(i + 1).padStart(3, '0')}`, barangay: 'Apas, Cebu City', enrollmentDate: '2026-11-15' })) : []
+      data = { report: { program: { programId: populated ? 'program-1' : 'program-2', programCode: populated ? 'EA-TEST' : 'ED-TEST', programName: populated ? 'Emergency assistance' : 'Education assistance' }, generatedAt: '2026-11-17T13:15:00Z', total: beneficiaries.length, beneficiaries } }
+    } else if (path === '/health') data = { timestamp: new Date().toISOString() }
     else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination: pagination() }
     else if (path === '/staff-notifications/unread-count') data = { unreadCount: 0 }
     else if (path === '/dashboard/overview') {
@@ -113,11 +119,36 @@ try {
   const statusReport = page.getByRole('region', { name: 'Distribution status report' })
   const assistantLauncher = page.getByRole('button', { name: 'Open assistant conversation', exact: true })
   await go()
+  const programPicker = page.getByLabel('Assistance program', { exact: true })
+  const downloadList = page.getByRole('button', { name: 'Download beneficiary PDF' })
+  await expect(downloadList).toBeDisabled()
+  await programPicker.selectOption('program-1')
+  await page.reload()
+  await expect(programPicker).toHaveValue('program-1')
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await page.screenshot({ path: `${output}/program-roster-${width}.png` })
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  failReport = true
+  await downloadList.click()
+  await expect(page.getByRole('alert')).toContainText('Fixture service unavailable')
+  failReport = false
+  async function saveBeneficiaries(code) {
+    const [file] = await Promise.all([page.waitForEvent('download'), downloadList.click()])
+    assert.equal(file.suggestedFilename(), `garantiyaid-beneficiaries-${code}-2026-11-17.pdf`)
+    await file.saveAs(`${pdfOutput}/program-beneficiaries-${code}.pdf`)
+  }
+  await saveBeneficiaries('ea-test')
+  await expect(page.getByText(/Download started for EA-TEST/)).toContainText('105 approved beneficiaries')
+  assert.equal(overviewReads, 0, 'Opening the program roster should not fetch event totals')
+  await page.getByRole('link', { name: 'Event totals', exact: true }).click()
   await expect(statusReport).toContainText('105 distribution events')
   await expect(statusReport.locator('dt')).toHaveText(['Draft', 'Open', 'Closed', 'Cancelled'])
   await expect(statusReport.locator('dd')).toHaveText(['14', '26', '60', '5'])
   await expect(statusReport.locator('time')).toHaveText(/PHT$/)
-  await expect(page.getByLabel('Distribution event')).toHaveValue('')
+  await expect(page.getByLabel('Distribution event')).toHaveCount(0)
   await expect(assistantLauncher).toHaveCSS('background-color', 'rgb(6, 38, 77)')
   await expect(assistantLauncher).toHaveCSS('color', 'rgb(255, 255, 255)')
   await expect(assistantLauncher.getByText('Ask GarantiyAid')).toBeVisible()
@@ -126,25 +157,19 @@ try {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     if (width !== 320) await page.screenshot({ path: `${output}/default-status-${width}.png` })
     if (width === 390) {
-      const jump = page.getByRole('link', { name: 'Choose a report', exact: true })
-      await expect(jump).toBeInViewport({ ratio: 1 })
-      await jump.focus()
+      const category = page.getByRole('link', { name: 'Distribution reports', exact: true })
+      await category.focus()
       await page.keyboard.press('Enter')
-      const heading = page.getByRole('heading', { name: 'Choose a report', exact: true })
-      await expect(heading).toBeFocused()
-      await expect(heading).toBeInViewport({ ratio: 1 })
-      const target = await heading.boundingBox()
-      const topBar = await page.locator('.ga-staff-header').boundingBox()
-      assert.ok(target.y >= topBar.y + topBar.height, 'The jump clears the sticky staff header')
       await expect(page.getByLabel('Distribution event')).toHaveValue('')
+      await page.getByRole('link', { name: 'Event totals', exact: true }).click()
       await page.evaluate(() => window.scrollTo(0, 0))
     }
   }
   await page.setViewportSize({ width: 1440, height: 1000 })
   failOverview = true
-  await go()
+  await go('?section=status')
   await expect(statusReport.getByRole('alert')).toContainText('Distribution status could not be loaded')
-  await expect(page.getByLabel('Report type')).toBeEnabled()
+  await expect(page.getByRole('link', { name: 'Distribution reports', exact: true })).toBeVisible()
   failOverview = false
   emptyEvents = true
   await statusReport.getByRole('button', { name: 'Retry event totals' }).click()
@@ -154,7 +179,7 @@ try {
 
   const coverage = '?report=CLAIMS&distribution=event-105&status=CLAIMED&dateFrom=2026-11-01&dateTo=2026-11-17&monitorFrom=%2Fdswd%2Flive-dashboard%3Fdistribution%3Devent-105'
   await go(coverage)
-  await expect(statusReport).toContainText('105 distribution events')
+  await expect(statusReport).toHaveCount(0)
   await expect(page.getByLabel('Distribution event')).toHaveValue('event-105')
   await expect(page.getByRole('button', { name: 'Generate report', exact: true })).toBeEnabled()
   await expect(page.getByLabel('Date from')).toHaveValue('2026-11-01')
@@ -325,7 +350,7 @@ try {
   await page.getByRole('button', { name: 'Reload event choices' }).click()
   await expect(page.locator('#report-event-help')).toContainText('8 of 105 matching')
 
-  await go()
+  await go('?section=distributions')
   await generate()
   await expect(page.getByRole('alert')).toContainText('Select a distribution event')
   await expect(page.getByLabel('Distribution event')).toBeFocused()
@@ -387,6 +412,9 @@ try {
   }
 
   await page.evaluate(() => sessionStorage.setItem('report-role', 'SYSTEM_ADMIN'))
+  await go('?program=program-2')
+  await saveBeneficiaries('ed-test')
+  await expect(page.getByText(/Download started for ED-TEST/)).toContainText('0 approved beneficiaries')
   await go('?distribution=event-105')
   await expect(page.getByRole('link', { name: 'Return to event review' })).toHaveAttribute('href', '/distributions/manage?event=event-105')
   await generate()
@@ -417,6 +445,9 @@ try {
   await page.evaluate(() => sessionStorage.setItem('report-role', 'BARANGAY_FACILITATOR'))
   const previousReads = reportReads.length
   const previousOverviewReads = overviewReads
+  await go('?program=program-1')
+  await expect(page.getByRole('heading', { name: 'Oversight access required' })).toBeVisible()
+  await expect(downloadList).toHaveCount(0)
   await go('?distribution=event-105')
   await expect(page.getByRole('heading', { name: 'Oversight access required' })).toBeVisible()
   assert.equal(reportReads.length, previousReads)

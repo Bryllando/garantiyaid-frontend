@@ -665,6 +665,15 @@ export async function requestReportSnapshot(token, scope, { explain = false } = 
   return data.report
 }
 
+export async function requestProgramBeneficiaryReport(token, programId) {
+  const data = await requestJson(`/reports/programs/${encodeURIComponent(programId)}/beneficiaries`, { token, method: 'GET' })
+  const report = data?.report
+  if (report?.program?.programId !== programId || !Array.isArray(report.beneficiaries) || report.total !== report.beneficiaries.length || !report.generatedAt) {
+    throw new Error('The complete beneficiary list could not be loaded. Please try again.')
+  }
+  return report
+}
+
 export async function requestAuditExport(token, filters) {
   const data = await requestJson(`/audit-logs/export${queryString(filters)}`, { token, method: 'GET' })
   if (!Array.isArray(data?.auditLogs) || data.auditLogs.length !== data.total || !data.generatedAt) throw new Error('The complete audit export was not returned. Try again.')

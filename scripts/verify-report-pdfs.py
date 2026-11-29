@@ -19,15 +19,23 @@ def tool(name):
     return shutil.which(name) or str(bundled / f"{name}.exe")
 
 
-names = ["combined-summary", "claims", "audit-logs", "schedules", "anomalies", "funds", "physical-summary", "empty-claims", "missed-schedules"]
+names = ["combined-summary", "claims", "audit-logs", "schedules", "anomalies", "funds", "physical-summary", "empty-claims", "missed-schedules", "program-beneficiaries-ea-test", "program-beneficiaries-ed-test"]
 checks = []
 for name in names:
     path = output / f"{name}.pdf"
     information = subprocess.run([tool("pdfinfo"), str(path)], check=True, capture_output=True).stdout.decode("utf-8")
     count = int(re.search(r"Pages:\s+(\d+)", information).group(1))
     text = subprocess.run([tool("pdftotext"), "-layout", "-enc", "UTF-8", str(path), "-"], check=True, capture_output=True).stdout.decode("utf-8")
-    assert "GarantiyAid" in text and "COA-certified" in text, (name, "missing identity/disclosure")
-    assert "Executive summary" in text, (name, "missing executive summary")
+    assert "GarantiyAid" in text, (name, "missing identity")
+    if name.startswith("program-beneficiaries"):
+        assert "Program beneficiary list" in text
+        if name.endswith("ea-test"):
+            assert "Emergency assistance (EA-TEST)" in text and count > 1
+            assert re.findall(r"María Peña Sample (\d{3})", text) == [f"{i:03d}" for i in range(1, 106)]
+        else:
+            assert "Education assistance (ED-TEST)" in text and "no approved enrollments" in text and count == 1
+    else:
+        assert "COA-certified" in text and "Executive summary" in text, (name, "missing report summary/disclosure")
     assert "NaN" not in text and "undefined" not in text and "Invalid Date" not in text, (name, "invalid figure")
     if name == "combined-summary":
         for expected in ["Claim status", "Queue schedules", "Anomaly review", "Simulated fund utilization", "QA Peña 43", "₱75,000.00"]:

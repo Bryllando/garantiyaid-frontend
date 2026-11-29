@@ -12,6 +12,22 @@ export function formatReportDate(value) {
   const parsed = new Date(value)
   return Number.isNaN(parsed.getTime()) ? String(value) : `${dates.format(parsed)} PHT`
 }
+
+export function programBeneficiaryDocument({ program, generatedAt, beneficiaries, total }, user) {
+  const programLabel = `${program.programName} (${program.programCode})`
+  return {
+    title: 'Program beneficiary list', generatedAt,
+    metadata: [['Program', programLabel], ['Prepared by', user.fullName], ['Generated', formatReportDate(generatedAt)]],
+    footer: 'GarantiyAid | Authorized program records',
+    sections: [{
+      title: `Approved beneficiaries (${total.toLocaleString('en-PH')})`,
+      description: programLabel, inline: true, rows: beneficiaries,
+      emptyMessage: 'This program has no approved enrollments.',
+      columns: [['No.', (_, index) => index + 1], ['Beneficiary name', row => row.name], ['Barangay / City', row => row.barangay], ['Enrolled on', row => row.enrollmentDate]],
+      widths: [12, 70, 62, 29],
+    }],
+  }
+}
 const percent = value => value == null || !Number.isFinite(Number(value)) ? 'Unavailable' : `${formatReportNumber(value)}%`
 const text = value => value == null || value === '' ? 'Not recorded' : String(value)
 const statusCoverageNotice = 'Status totals cover all statuses within the date range. Matching records below follow your selected status.'
