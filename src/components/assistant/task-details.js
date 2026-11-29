@@ -36,7 +36,7 @@ export const nextTaskField = (task) => fieldsForTask(task).find((item) => !task.
 export const isTaskCancellation = (text) => /^(?:(?:please|palihog)\s+)?(?:cancel(?: this| the| my)?(?: pending)?(?: task| draft| request)?|stop|never\s?mind|ayaw na|kanselahin|kanselaha)[.!\s]*$/i.test(text)
   || /^(?:do not|don['’]?t|ayaw|huwag|wag|dili|hindi)\s+(?:sa\s+|muna\s+)?(?:create|send|queue|make|himo|buhat|ipadala|gumawa)\b/i.test(text.trim())
 export const isTaskQuestion = (text) => !/^(?:change\s+)?(?:venue|program|barangay|title|date|start|end|slots|delivery|verification|event|area|message|timing)\s*:/i.test(text.trim())
-  && /\?|^(how|what|why|when|where|explain|show|check|unsa|unsaon|ngano|nganong|asa|paano|ano|bakit|ipaliwanag)\b/i.test(text.trim())
+  && /\?|^(how|what|why|when|where|who|which|can i|explain|show|check|unsa|unsaon|ngano|nganong|asa|kinsa|pwede ba|puwede bang?|paano|ano|bakit|sino|ipaliwanag|(?:no|zero|walay) (?:reminder )?recipients?)\b/i.test(text.trim())
 
 export function manilaDate(now = new Date()) {
   const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(now).map(part => [part.type, part.value]))

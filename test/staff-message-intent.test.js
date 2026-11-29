@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { messageIntent, routingReplies } from '../src/components/assistant/staff-message-intent.js'
+import { conversationIntent, messageIntent, routingReplies } from '../src/components/assistant/staff-message-intent.js'
 
 const examples = {
   distributionDraft: [
@@ -47,6 +47,9 @@ const examples = {
   help: [
     'How do I send a reminder?', 'Explain SMS reminders', 'Yes', 'Approve', 'Help me', '',
     'Can you make it a table?', 'Make a table comparing Admin and DSWD staff',
+    'How to prepare a Reminder', 'How do I schedule an SMS reminder?', 'Who receives the reminder?',
+    'Can I schedule the reminder for later?', 'Kinsa ang makadawat sa SMS?', 'No reminder recipients',
+    'Sino ang makatatanggap ng SMS?', 'Paano gumawa ng paalala?', 'How do I preview recipients?',
   ],
 }
 
@@ -55,6 +58,12 @@ for (const [expected, messages] of Object.entries(examples)) {
     for (const message of messages) assert.equal(messageIntent(message, 'SYSTEM_ADMIN'), expected, message)
   })
 }
+
+test('reminder questions stay in guidance while the user has a pending draft', () => {
+  for (const message of ['Who receives the reminder', 'Kinsa ang makadawat sa SMS', 'Can I schedule the reminder for later', 'No recipients ready']) {
+    assert.equal(conversationIntent(message, 'SYSTEM_ADMIN', { kind: 'reminder' }), 'help', message)
+  }
+})
 
 test('distribution creation routing preserves the administrator role restriction', () => {
   for (const role of ['DSWD_STAFF', 'BARANGAY_FACILITATOR', undefined]) {

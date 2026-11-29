@@ -2,6 +2,8 @@ import { isTaskCancellation, isTaskQuestion } from './task-details.js'
 
 const distributionTopic = /\b(distributions?|events?|schedules?|queue|iskedyul|sesyon|allocation|allocat(?:e|ion)s?)\b/
 const reminderTopic = /\b(reminders?|sms|messages?|notifications?|text|mensahe|pahibalo)\b/
+const reminderGuideTopic = /\b(reminders?|pahibalo|pahinumdom|paalala)\b|\b(preview|review|no|zero|walay|choose) recipients?\b|\bsms\b.*\b(recipients?|kinsa|sino|makadawat|makatatanggap)\b|\b(recipients?|kinsa|sino|makadawat|makatatanggap)\b.*\bsms\b/
+const reminderQuestion = /\b(who|which|can i|pwede ba|puwede bang?|kinsa|sino|(?:no|zero|walay) (?:reminder )?recipients?)\b/
 const deliveryTopic = /\b(status|delivery|failed|fail|failure|sent|queued|delivered|undelivered|napadala|naipadala|accepted|kadawat|nadawat)\b/
 const informationRequest = /\b(how|what|why|when|where|explain|show|view|check|review|steps|guide|walkthrough|make (?:it|that) (?:into )?a table|compare|comparing|unsa|unsaon|ngano|nganong|kanus.a|asa|ipakita|ipasabot|paano|ano|bakit|kailan|saan|ipaliwanag)\b/
 const pauseRequest = /\b(no|not|never|don'?t|do not|cannot|can'?t|won'?t|without|stop|cancel|hold off|wait|never ?mind|ayaw|dili|huwag|wag|hindi|kanselahin|kanselaha)\b/
@@ -10,7 +12,8 @@ export function messageIntent(message, userRole) {
   const text = message.normalize('NFKC').toLowerCase().replace(/[’‘]/g, "'").replace(/\bi[- ](?=notify|text|send)/g, '').replace(/\b(remider|remminder|remindr)s?\b/g, 'reminder').replace(/\baplication\b/g, 'application').replace(/\bschduled\b/g, 'scheduled').replace(/\s+/g, ' ').trim()
   const distribution = distributionTopic.test(text)
   const reminder = reminderTopic.test(text)
-  const information = informationRequest.test(text)
+  const reminderGuide = reminderGuideTopic.test(text)
+  const information = informationRequest.test(text) || (reminderGuide && reminderQuestion.test(text))
   const paused = pauseRequest.test(text)
 
   // shortcut: explicit phrase routing; unknown phrasing stays in guidance until verified examples justify expansion.
@@ -42,6 +45,7 @@ export function messageIntent(message, userRole) {
 
   if (deliveryTopic.test(text) && (reminder || /\b(delivery|napadala|naipadala)\b/.test(text))) return 'delivery'
   if (/\b(mobile|link(?:ing)?|smartphone|push|app account)\b/.test(text)) return 'mobile'
+  if (reminderGuide && information) return 'help'
   if (/\b(complaint|concern|dispute|(?:nag)?reklamo|reklamasyon|privacy|pribasiya)\b/.test(text)) return 'concern'
   if (/\b(receipts?|releas(?:e|ed)|handover|resibo|gihatag|representative|representante)\b/.test(text)) return 'release'
   if (/\b(qr|biometric|face|identity|consent|scanner|camera|signature)\b/.test(text)) return 'identity'
