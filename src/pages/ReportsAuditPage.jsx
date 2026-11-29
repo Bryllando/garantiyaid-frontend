@@ -493,64 +493,146 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
 }
 
 function AuditTable({ logs, onViewDetails }) {
-  if (logs.length === 0) return <section className="mt-5 rounded-xl border border-dashed border-line bg-white p-8 text-center"><span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-info-soft font-black text-brand-blue">0</span><h2 className="mt-4 text-xl font-extrabold text-ink">No audit records found</h2><p className="mt-2 text-sm text-muted-copy">Adjust the action, entity, or date filters to review another scope.</p></section>
+  if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title="No audit records found"><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
+
   return (
     <div className="ga-card mt-5 overflow-hidden">
-      <ul className="divide-y divide-line md:hidden" aria-label="Sanitized GarantiyAid audit log records">
-        {logs.map((log) => <li key={log.auditId} className="p-5"><div className="flex items-start justify-between gap-3"><div><p className="font-bold text-ink">{log.user?.fullName ?? humanize(log.actorType)}</p><p className="mt-1 text-sm text-muted-copy">{formatDate(log.createdAt)}</p></div><StatusBadge value={log.entityAffected} /></div><dl className="mt-4 grid gap-3 border-t border-line pt-4 text-sm"><div><dt className="text-muted-copy">Action</dt><dd className="mt-1 font-semibold text-copy">{humanize(log.action)}</dd></div><div><dt className="text-muted-copy">Record</dt><dd className="mt-1 break-all font-mono text-xs text-copy">{log.recordId ?? 'Not applicable'}</dd></div></dl><AuditDetails log={log} onOpen={onViewDetails} /></li>)}
+      <ul className="divide-y divide-line md:hidden" aria-label="Audit log records">
+        {logs.map((log) => <li key={log.auditId} className="p-5">
+          <p className="break-words font-bold text-ink">{humanize(log.action)}</p>
+          <p className="mt-1 text-sm leading-6 text-copy">{auditActor(log)} · {formatDate(log.createdAt)}</p>
+          <p className="mt-1 text-xs text-muted-copy">{humanize(log.entityAffected)}</p>
+          <AuditDetails log={log} onOpen={onViewDetails} />
+        </li>)}
       </ul>
-      <div className="hidden overflow-x-auto md:block"><table className="w-full min-w-[980px] border-collapse text-left text-sm"><caption className="sr-only">Sanitized GarantiyAid audit log records</caption><thead><tr className="border-b border-line bg-slate-50 text-xs uppercase tracking-[0.08em] text-muted-copy"><th scope="col" className="px-5 py-3">Recorded</th><th scope="col" className="px-5 py-3">Actor</th><th scope="col" className="px-5 py-3">Action</th><th scope="col" className="px-5 py-3">Entity</th><th scope="col" className="px-5 py-3">Record</th><th scope="col" className="px-5 py-3">Details</th></tr></thead><tbody className="divide-y divide-line">{logs.map((log) => <tr key={log.auditId} className="hover:bg-slate-50/70"><td className="whitespace-nowrap px-5 py-4 text-xs text-muted-copy">{formatDate(log.createdAt)}</td><td className="px-5 py-4"><p className="font-bold text-ink">{log.user?.fullName ?? humanize(log.actorType)}</p><p className="mt-1 text-xs text-muted-copy">{log.user?.employeeId ?? log.actorType}</p></td><td className="px-5 py-4"><span className="font-semibold text-copy">{humanize(log.action)}</span></td><td className="px-5 py-4"><StatusBadge value={log.entityAffected} /></td><td className="max-w-52 px-5 py-4 font-mono text-xs text-muted-copy"><span className="break-all">{log.recordId ?? 'Not applicable'}</span></td><td className="px-5 py-4"><AuditDetails log={log} onOpen={onViewDetails} /></td></tr>)}</tbody></table></div>
+      <div className="hidden overflow-x-auto md:block">
+        <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+          <caption className="sr-only">Audit log records</caption>
+          <thead className="border-b border-line bg-slate-50 text-xs uppercase tracking-[0.08em] text-muted-copy">
+            <tr>{['Recorded', 'Actor', 'Action', 'Entity', 'Details'].map(label => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
+          </thead>
+          <tbody className="divide-y divide-line">
+            {logs.map((log) => <tr key={log.auditId} className="hover:bg-slate-50/70">
+              <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-copy">{formatDate(log.createdAt)}</td>
+              <td className="px-4 py-4">
+                <p className="break-words font-bold text-ink">{auditActor(log)}</p>
+                {log.user?.employeeId && <p className="mt-1 text-xs text-muted-copy">{log.user.employeeId}</p>}
+              </td>
+              <td className="px-4 py-4 font-semibold text-copy">{humanize(log.action)}</td>
+              <td className="px-4 py-4 text-copy">{humanize(log.entityAffected)}</td>
+              <td className="px-4 py-4"><AuditDetails log={log} onOpen={onViewDetails} /></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
 
+function auditActor(log) {
+  return log.user?.fullName ?? humanize(log.actorType)
+}
+
 function AuditDetails({ log, onOpen }) {
-  return <button type="button" onClick={() => onOpen(log)} className="inline-flex min-h-10 items-center gap-2 rounded-lg px-3 text-xs font-bold text-brand-blue transition-colors hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue">View details<Icon name="chevronRight" className="size-3.5" strokeWidth={2.2} /></button>
+  return <button type="button" onClick={() => onOpen(log)} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg pr-2 text-xs font-bold text-brand-blue transition-colors hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue">View details<Icon name="chevronRight" className="size-3.5" strokeWidth={2.2} /></button>
+}
+
+const auditUuid = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i
+const auditCode = /^[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$/
+const auditTechnicalLabels = new Set(['provider', 'provider mode', 'source ip', 'ip address'])
+const auditFieldLabels = new Map([
+  ['authenticationMethod', 'Sign-in method'],
+  ['errorCode', 'Failure reason'],
+  ['rowCount', 'Records included'],
+  ['releasedPackageName', 'Package'],
+  ['releasedPackageUnit', 'Package unit'],
+  ['releasedQuantity', 'Quantity released'],
+])
+
+function humanizeAuditKey(key) {
+  return key.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replaceAll('_', ' ')
+    .toLowerCase()
+    .replace(/^./, letter => letter.toUpperCase())
+    .replace(/\b(id|ids|ip|uuid)\b/gi, match => match.toUpperCase())
+}
+
+function auditFields(log) {
+  const summary = []
+  const technical = [['Audit entry ID', log.auditId], ['Record ID', log.recordId], ['Source IP', log.ipAddress]]
+    .filter(([, value]) => value)
+  for (const [key, value] of Object.entries(log.details ?? {})) {
+    if (value == null || value === '' || (Array.isArray(value) && !value.length)) continue
+    const label = humanizeAuditKey(key)
+    const nested = Array.isArray(value) ? value.some(item => item !== null && typeof item === 'object') : typeof value === 'object'
+    if (/\b(?:IDs?|UUID|hash)$/i.test(label) || auditTechnicalLabels.has(label.toLowerCase()) || nested || auditUuid.test(String(value)) || value === '[REDACTED]') {
+      technical.push([label, value])
+      continue
+    }
+    const summaryLabel = key === 'notificationType' && log.action.startsWith('STAFF_SECURITY_EMAIL_')
+      ? 'Reason for email'
+      : auditFieldLabels.get(key) ?? label
+    summary.push([summaryLabel, formatAuditField(key, value)])
+  }
+  return { summary, technical }
+}
+
+function formatAuditField(key, value) {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No'
+  if (key === 'rowCount' || key === 'releasedQuantity') {
+    return Number.isFinite(value) ? numberFormatter.format(value) : value
+  }
+  if (typeof value !== 'string') return value
+  if (key === 'releasedAt') return formatDate(value)
+  if (key === 'authenticationMethod' && value === 'TOTP') return 'Authenticator app'
+  if (key === 'reportType' && value === 'PROGRAM_BENEFICIARIES') return 'Program beneficiary list'
+  if (auditCode.test(value)) return humanize(key === 'notificationType' ? value.replace(/^SECURITY_/, '') : value)
+  return value
 }
 
 function AuditDetailDialog({ log, onClose }) {
   const dialogRef = useRef(null)
-  const details = Object.entries(log.details ?? {})
+  const { summary, technical } = auditFields(log)
   useEffect(() => { dialogRef.current?.showModal() }, [])
 
   return (
-    <dialog ref={dialogRef} onCancel={onClose} onClose={onClose} aria-labelledby="audit-detail-title" className="m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-slate-950/60 backdrop:backdrop-blur-[3px]">
+    <dialog ref={dialogRef} onCancel={onClose} onClose={onClose} aria-labelledby="audit-detail-title" className="m-auto max-h-[calc(100dvh-2rem)] w-[min(38rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-white p-0 text-ink shadow-2xl backdrop:bg-slate-950/60">
       <div className="p-5 sm:p-7">
-        <header className="flex items-start justify-between gap-5">
-          <div className="min-w-0"><p className="ga-eyebrow">Audit record</p><h2 id="audit-detail-title" className="mt-2 text-2xl font-extrabold text-ink">{humanize(log.action)}</h2><p className="mt-2 text-sm leading-6 text-muted-copy">{log.user?.fullName ?? humanize(log.actorType)} · {formatDate(log.createdAt)}</p></div>
+        <header className="flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 id="audit-detail-title" className="text-2xl font-extrabold text-ink">{humanize(log.action)}</h2>
+            <p className="mt-2 break-words text-sm leading-6 text-muted-copy">{auditActor(log)}{log.user?.employeeId ? ` (${log.user.employeeId})` : ''} · {formatDate(log.createdAt)}</p>
+          </div>
           <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close audit record" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button>
         </header>
 
-        <dl className="mt-6 grid gap-3 rounded-xl border border-line bg-slate-50 p-4 sm:grid-cols-3">
-          <div><dt className="text-xs font-semibold text-muted-copy">Entity</dt><dd className="mt-2"><StatusBadge value={log.entityAffected} /></dd></div>
-          <div className="sm:col-span-2"><dt className="text-xs font-semibold text-muted-copy">Record reference</dt><dd className="mt-2 break-all font-mono text-xs font-semibold text-copy">{log.recordId ?? 'Not applicable'}</dd></div>
-          <div className="sm:col-span-3"><dt className="text-xs font-semibold text-muted-copy">Source IP</dt><dd className="mt-1 text-sm font-bold text-ink">{log.ipAddress ?? 'Not recorded'}</dd></div>
+        <dl className="mt-5 divide-y divide-line rounded-xl border border-line px-4">
+          <AuditDetail label="Entity" value={humanize(log.entityAffected)} />
+          {summary.map(([label, value], index) => <AuditDetail key={index} label={label} value={value} />)}
         </dl>
 
-        <section className="mt-6" aria-labelledby="audit-fields-title">
-          <h3 id="audit-fields-title" className="text-sm font-extrabold text-ink">Recorded details</h3>
-          {details.length === 0 ? <p className="mt-3 rounded-xl border border-dashed border-line p-5 text-sm text-muted-copy">No additional details were recorded for this action.</p> : <dl className="mt-3 divide-y divide-line rounded-xl border border-line px-4">{details.map(([key, value]) => <AuditDetail key={key} label={humanizeAuditKey(key)} value={value} />)}</dl>}
-        </section>
-
-        <footer className="mt-7 flex justify-end border-t border-line pt-5"><button type="button" onClick={() => dialogRef.current?.close()} className="ga-btn-primary">Close</button></footer>
+        {technical.length > 0 && <details className="mt-4 rounded-xl border border-line bg-slate-50 px-4">
+          <summary className="cursor-pointer py-3 text-sm font-bold text-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue">Technical details</summary>
+          <dl className="divide-y divide-line border-t border-line">
+            {technical.map(([label, value], index) => <AuditDetail key={index} label={label} value={value} technical />)}
+          </dl>
+        </details>}
       </div>
     </dialog>
   )
 }
 
-function humanizeAuditKey(value) {
-  return value.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase())
-}
-
-function AuditDetail({ label, value }) {
-  const displayValue = value == null || value === ''
-    ? 'Not recorded'
-    : Array.isArray(value)
-      ? value.join(', ')
-      : typeof value === 'object'
-        ? JSON.stringify(value)
-        : String(value)
-  return <div className="grid gap-1 py-3 sm:grid-cols-[10rem_minmax(0,1fr)] sm:gap-4"><dt className="text-xs font-semibold text-muted-copy">{label}</dt><dd className="break-words text-sm font-semibold leading-5 text-copy">{displayValue === '[REDACTED]' ? <span className="inline-flex rounded-full border border-slate-200 bg-slate-100 px-2 py-0.5 text-xs text-muted-copy">Protected</span> : displayValue}</dd></div>
+function AuditDetail({ label, value, technical = false }) {
+  const displayValue = technical && typeof value === 'object'
+    ? JSON.stringify(value, null, 2)
+    : Array.isArray(value) ? value.join(', ') : String(value)
+  return <div className="grid gap-1 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4">
+    <dt className="text-xs font-semibold text-muted-copy">{label}</dt>
+    <dd className={technical ? 'whitespace-pre-wrap break-words font-mono text-xs leading-5 text-copy' : 'break-words text-sm font-semibold leading-5 text-copy'}>
+      {displayValue === '[REDACTED]' ? 'Protected' : displayValue}
+    </dd>
+  </div>
 }
 
 function ReportsAuditPage(props) {

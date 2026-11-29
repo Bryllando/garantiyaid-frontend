@@ -31,6 +31,24 @@ try {
     const status = number === 2 || number > 80 ? 'OPEN' : number <= 15 ? 'DRAFT' : number <= 75 ? 'CLOSED' : 'CANCELLED'
     return { ...event(number), status }
   })
+  const securityEmail = {
+    auditId: '11111111-1111-4111-8111-111111111111',
+    recordId: '22222222-2222-4222-8222-222222222222',
+    actorType: 'SYSTEM', action: 'STAFF_SECURITY_EMAIL_SENT', entityAffected: 'STAFF_NOTIFICATION',
+    createdAt: '2026-11-17T13:15:00Z', user: null, ipAddress: null,
+    details: { provider: 'BREVO_API', notificationType: 'SECURITY_ACCOUNT_CREATED', targetUserId: '33333333-3333-4333-8333-333333333333' },
+  }
+  const staffLogin = {
+    auditId: 'audit-login', recordId: securityEmail.details.targetUserId, actorType: 'STAFF', action: 'STAFF_LOGIN',
+    entityAffected: 'USER', createdAt: securityEmail.createdAt, ipAddress: '192.0.2.10',
+    user: { fullName: 'QA Reviewer', employeeId: 'STAFF-QA' },
+    details: { sessionId: '[REDACTED]', authenticationMethod: 'TOTP' },
+  }
+  const emptyRosterReport = {
+    auditId: 'audit-program-roster', actorType: 'STAFF', action: 'PROGRAM_BENEFICIARIES_REPORT_GENERATED',
+    entityAffected: 'REPORT', createdAt: securityEmail.createdAt, user: staffLogin.user,
+    details: { reportType: 'PROGRAM_BENEFICIARIES', rowCount: 0 },
+  }
   await page.addInitScript(() => {
     sessionStorage.setItem('garantiyaid.accessToken', 'local-reports-test')
     sessionStorage.setItem('garantiyaid.user', JSON.stringify({ userId: 'staff-1', role: sessionStorage.getItem('report-role') || 'DSWD_STAFF', fullName: 'DSWD Reviewer' }))
@@ -77,7 +95,7 @@ try {
     } else if (path === '/audit-logs' || path === '/audit-logs/export') {
       auditReads.push({ path, ...Object.fromEntries(url.searchParams) })
       if (failAudit) return fail()
-      const filtered = auditFixtures.filter(row => (!url.searchParams.get('action') || row.action === url.searchParams.get('action').toUpperCase()) && (!url.searchParams.get('entityAffected') || row.entityAffected === url.searchParams.get('entityAffected').toUpperCase()))
+      const filtered = [securityEmail, staffLogin, emptyRosterReport, ...auditFixtures].filter(row => (!url.searchParams.get('action') || row.action === url.searchParams.get('action').toUpperCase()) && (!url.searchParams.get('entityAffected') || row.entityAffected === url.searchParams.get('entityAffected').toUpperCase()))
       data = path.endsWith('/export') ? { generatedAt: '2026-11-17T13:15:00Z', timeZone: 'Asia/Manila', auditLogs: filtered, total: filtered.length } : { auditLogs: filtered.slice((number - 1) * size, number * size), pagination: pagination(filtered.length, number, size) }
     } else if (path === '/reports/snapshot' || path === '/reports/explain') {
       const scope = path.endsWith('/explain') ? request.postDataJSON() : Object.fromEntries(url.searchParams)
@@ -442,6 +460,46 @@ try {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
     await page.screenshot({ path: `${output}/audit-${width}.png`, fullPage: true })
   }
+  await page.goto(`${origin}/audit-logs?entity=STAFF_NOTIFICATION`)
+  for (const width of [1440, 320]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByRole('columnheader', { name: 'Record', exact: true })).toHaveCount(0)
+    await expect(page.getByText(securityEmail.recordId, { exact: true })).toHaveCount(0)
+    await page.getByRole('button', { name: 'View details' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Staff security email sent' })
+    await expect(dialog.getByText('Reason for email', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Account created', { exact: true })).toBeVisible()
+    await expect(dialog.getByText('Source IP', { exact: true })).toHaveCount(0)
+    await expect(dialog.getByText(securityEmail.details.targetUserId, { exact: true })).toBeHidden()
+    await expect(dialog.getByText('BREVO_API', { exact: true })).toBeHidden()
+    await dialog.screenshot({ path: `${output}/audit-detail-${width}.png` })
+    await dialog.getByText('Technical details', { exact: true }).press('Enter')
+    await expect(dialog.getByText(securityEmail.recordId, { exact: true })).toBeVisible()
+    await expect(dialog.getByText(securityEmail.details.targetUserId, { exact: true })).toBeVisible()
+    await expect(dialog.getByText('BREVO_API', { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+  await page.goto(`${origin}/audit-logs?entity=USER`)
+  await page.getByRole('button', { name: 'View details' }).click()
+  const loginDetails = page.getByRole('dialog', { name: 'Staff login' })
+  await expect(loginDetails.getByText('Sign-in method', { exact: true })).toBeVisible()
+  await expect(loginDetails.getByText('Authenticator app', { exact: true })).toBeVisible()
+  await expect(loginDetails.getByText(staffLogin.ipAddress, { exact: true })).toBeHidden()
+  await loginDetails.getByText('Technical details', { exact: true }).click()
+  await expect(loginDetails.getByText(staffLogin.ipAddress, { exact: true })).toBeVisible()
+  await expect(loginDetails.getByText('Protected', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
+
+  await page.goto(`${origin}/audit-logs?entity=REPORT`)
+  await page.getByLabel('Action', { exact: true }).fill(emptyRosterReport.action)
+  await page.getByRole('button', { name: 'Apply', exact: true }).click()
+  await page.getByRole('button', { name: 'View details' }).click()
+  const reportDetails = page.getByRole('dialog', { name: 'Program beneficiaries report generated' })
+  await expect(reportDetails.getByText('Program beneficiary list', { exact: true })).toBeVisible()
+  await expect(reportDetails.getByText('Records included', { exact: true })).toBeVisible()
+  await expect(reportDetails.getByText('0', { exact: true })).toBeVisible()
+  await page.keyboard.press('Escape')
   await page.evaluate(() => sessionStorage.setItem('report-role', 'BARANGAY_FACILITATOR'))
   const previousReads = reportReads.length
   const previousOverviewReads = overviewReads
