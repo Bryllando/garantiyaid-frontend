@@ -10,6 +10,8 @@ const artifacts = `${root}/artifacts/mobile-link-ui`
 const barangay = { barangayId: '11111111-1111-4111-8111-111111111111', barangayName: 'San Nicolas', city: 'Cebu City' }
 const person = { beneficiaryId: '22222222-2222-4222-8222-222222222222', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, barangay, address: '12 Test Street', status: 'ACTIVE' }
 const account = { accountId: '33333333-3333-4333-8333-333333333333', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, status: 'PENDING', revision: 1 }
+const newAccount = { ...account, accountId: '77777777-7777-4777-8777-777777777777', firstName: 'Ana', lastName: 'Salvador' }
+const newPersonId = '88888888-8888-4888-8888-888888888888'
 const user = { userId: '44444444-4444-4444-8444-444444444444', fullName: 'Fixture Reviewer', employeeId: 'SYS-TEST', role: 'SYSTEM_ADMIN', barangayId: barangay.barangayId, isActive: true, totpEnabled: true }
 const fixture = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';import Page from '/src/pages/BeneficiaryManagementPage.jsx';import '/src/index.css';
@@ -41,11 +43,25 @@ try {
       assert.equal(body.revision, 1); assert.ok(body.note.length >= 5)
       if (body.decision === 'LINK') { assert.equal(body.confirmedIdentity, true); assert.equal(body.beneficiaryId, person.beneficiaryId) }
       const saved = accounts.find(item => path.includes(item.accountId))
+      if (body.decision === 'REGISTER_AND_LINK') {
+        assert.equal(saved.accountId, newAccount.accountId)
+        assert.equal(body.confirmedIdentity, true)
+        assert.equal(body.beneficiary.barangayId, newAccount.barangayId)
+        assert.equal(body.beneficiary.firstName, newAccount.firstName)
+        assert.equal(body.beneficiary.birthDate, newAccount.birthDate)
+        assert.equal(body.beneficiary.address, '20 Fixture Street')
+        Object.assign(saved, { status: 'LINKED', beneficiaryId: newPersonId, beneficiary: { ...body.beneficiary, beneficiaryId: newPersonId }, revision: 2 })
+        return respond({ account: saved })
+      }
       Object.assign(saved, { status: body.decision === 'LINK' ? 'LINKED' : 'REJECTED', revision: 2, reviewNote: body.note, ...(body.decision === 'LINK' ? { beneficiaryId: person.beneficiaryId, beneficiary: person } : {}) })
       await new Promise(resolve => setTimeout(resolve, 200))
       return respond({ account: saved })
     }
-    if (path === '/beneficiaries') return respond({ beneficiaries: [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }], pagination: pagination([person]) })
+    if (path === '/beneficiaries') {
+      const items = url.searchParams.get('search') === newAccount.lastName ? [] : [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }]
+      return respond({ beneficiaries: items, pagination: pagination(items) })
+    }
+    if (path === `/beneficiaries/${newPersonId}`) return respond({ beneficiary: accounts.find(item => item.accountId === newAccount.accountId).beneficiary })
     if (path === '/barangays') return respond({ barangays: [barangay] })
     if (path === '/programs') return respond({ programs: [], pagination: pagination([]) })
     if (path.startsWith('/staff-notifications')) return respond({ notifications: [], unreadCount: 0, pagination: pagination([]) })
@@ -60,7 +76,7 @@ try {
   await outer.getByRole('button', { name: /Maria Santos.*Review request/ }).click()
   await expect(outer.getByRole('radio').last()).toBeDisabled()
   const review = outer.getByRole('button', { name: 'Review account link', exact: true })
-  await expect(review).toBeDisabled()
+  await expect(review).toHaveCount(0)
   await outer.getByRole('radio').first().check()
   await page.screenshot({ path: `${artifacts}/comparison-1440.png`, fullPage: true })
   await review.click()
@@ -106,10 +122,32 @@ try {
     assert.equal(await outer.evaluate(dialog => dialog.scrollWidth > dialog.clientWidth + 1), false)
   }
   await page.keyboard.press('Escape'); await expect(outer).not.toBeVisible()
+  accounts.push({ ...newAccount })
+  await page.getByRole('button', { name: 'Mobile account requests', exact: true }).click()
+  await outer.getByRole('button', { name: /Ana Salvador.*Review request/ }).click()
+  await expect(outer.getByText('No records found.', { exact: false })).toBeVisible()
+  await outer.getByRole('button', { name: 'Register and link beneficiary', exact: true }).click()
+  const registration = page.locator('dialog').filter({ has: page.locator('#beneficiary-form-title') })
+  await expect(registration.getByLabel('First name')).toHaveValue(newAccount.firstName)
+  await expect(registration.getByLabel('Last name')).toHaveValue(newAccount.lastName)
+  await expect(registration.getByLabel('Birth date')).toHaveValue(newAccount.birthDate)
+  await expect(registration.getByLabel('Barangay', { exact: true })).toBeDisabled()
+  await registration.getByLabel('Sex', { exact: true }).selectOption('FEMALE')
+  await registration.getByLabel('Complete address').fill('20 Fixture Street')
+  await registration.getByRole('button', { name: 'Review beneficiary details' }).click()
+  await registration.getByRole('button', { name: 'Register and link beneficiary' }).click()
+  assert.equal(mutations, 2)
+  await registration.getByLabel('Evidence checked').fill('Checked the official birth record and account ownership.')
+  await registration.getByRole('checkbox').check()
+  await registration.getByRole('button', { name: 'Register and link beneficiary' }).click()
+  await expect(registration).not.toBeVisible()
+  await expect(outer).not.toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`beneficiary=${newPersonId}`))
+  assert.equal(mutations, 3)
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
     await expect(page.getByRole('button', { name: 'Mobile account requests', exact: true })).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: scoped entry points, error recovery, comparison, confirmation, stale request, double-click guard, linked history, correction, disconnected state, keyboard close, and 320/390 px layouts. APIs mocked; no live account changed.')
+  console.log('Passed: existing record linking, registration with no match, correction, scoped entry points, conflicts, and keyboard close at desktop and mobile widths. APIs mocked; no live account changed.')
 } finally { await browser?.close(); await vite.close() }

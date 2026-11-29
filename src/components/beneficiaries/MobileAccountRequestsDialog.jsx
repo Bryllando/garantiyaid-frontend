@@ -7,7 +7,7 @@ import { getAuthErrorMessage, isSessionExpiredError, requestBeneficiaryList, req
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
 const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 
-function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord }) {
+function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister }) {
   const [search, setSearch] = useState(account.lastName)
   const [filters, setFilters] = useState({ search: account.lastName, page: 1 })
   const [results, setResults] = useState(null)
@@ -21,7 +21,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   useEffect(() => {
     if (account.status !== 'PENDING') return
     let active = true
-    requestBeneficiaryList(token, { ...filters, pageSize: 10, barangayId: account.barangayId, status: 'ACTIVE' })
+    requestBeneficiaryList(token, { ...filters, pageSize: 10, barangayId: account.barangayId })
       .then(data => { if (active) { setResults(data); setLoading(false) } })
       .catch(failure => { if (!active) return; if (isSessionExpiredError(failure)) onSessionExpired(); else { setError(getAuthErrorMessage(failure)); setLoading(false) } })
     return () => { active = false }
@@ -72,22 +72,23 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       </form>
       {error && <p role="alert" className="mt-4 text-sm text-brand-red">{error} Search again to retry.</p>}
       {loading ? <SkeletonRows label="Finding beneficiary records" className="mt-5" rows={2} /> : !error && results && <>
-        <p className="mt-4 text-xs leading-5 text-muted-copy">{results.pagination.total} matching records. Select only after comparing the details. A name match does not prove identity.</p>
+        <p className="mt-4 text-xs leading-5 text-muted-copy">{results.pagination.total} matching records. Check these results, including imported records, before registering someone new.</p>
         <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
           {results.beneficiaries.map(person => <li key={person.beneficiaryId} className="p-3">
             <label className={`flex cursor-pointer items-start gap-3 rounded-md p-2 ${selected?.beneficiaryId === person.beneficiaryId ? 'bg-info-soft' : 'hover:bg-slate-50'}`}>
-              <input type="radio" name="mobile-beneficiary-match" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={selected?.beneficiaryId === person.beneficiaryId} disabled={person.mobileAccount?.status === 'LINKED'} onChange={() => setSelected(person)} />
-              <span className="min-w-0 text-sm"><strong className="block break-words">{fullName(person)}</strong><span className="mt-1 block text-copy">{date(person.birthDate)} · {person.barangay?.barangayName}</span><span className="mt-1 block break-words text-muted-copy">{person.address}</span>{person.mobileAccount?.status === 'LINKED' && <span className="mt-1 block font-medium text-muted-copy">Already linked to a mobile account</span>}</span>
+              <input type="radio" name="mobile-beneficiary-match" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={selected?.beneficiaryId === person.beneficiaryId} disabled={person.status !== 'ACTIVE' || person.mobileAccount?.status === 'LINKED'} onChange={() => setSelected(person)} />
+              <span className="min-w-0 text-sm"><strong className="block break-words">{fullName(person)}</strong><span className="mt-1 block text-copy">{date(person.birthDate)} · {person.barangay?.barangayName}</span><span className="mt-1 block break-words text-muted-copy">{person.address}</span>{person.status !== 'ACTIVE' && <span className="mt-1 block font-medium capitalize text-muted-copy">{person.status.toLowerCase()} record</span>}{person.mobileAccount?.status === 'LINKED' && <span className="mt-1 block font-medium text-muted-copy">Already linked to a mobile account</span>}</span>
             </label>
             {person.mobileAccount?.status === 'LINKED' && <button className="ga-btn-secondary mt-2" onClick={() => { setDecisionError(''); setDecision({ type: 'RECOVERY', person }) }}>Refer to account recovery</button>}
           </li>)}
-          {results.beneficiaries.length === 0 && <li className="p-4 text-sm leading-6 text-copy">No records found. Try another spelling or check the imported records. If this is a new person, register one verified beneficiary record first, then return here to link it.</li>}
+          {results.beneficiaries.length === 0 && <li className="p-4 text-sm leading-6 text-copy">No records found. Try another spelling or search by email or PhilSys number.</li>}
         </ul>
         {results.pagination.totalPages > 1 && <div className="mt-3 flex items-center justify-between gap-2 text-xs"><span>Page {results.pagination.page} of {results.pagination.totalPages}</span><div className="flex gap-2">{[-1, 1].map(direction => <button type="button" className="ga-btn-secondary" key={direction} disabled={direction < 0 ? filters.page <= 1 : filters.page >= results.pagination.totalPages} onClick={() => { setLoading(true); setSelected(null); setFilters(current => ({ ...current, page: current.page + direction })) }}>{direction < 0 ? 'Previous' : 'Next'}</button>)}</div></div>}
       </>}
-      <div className="mt-5 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:justify-between">
+      <div className="mt-5 flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap">
         <button type="button" className="ga-btn-secondary" onClick={() => { setDecisionError(''); setDecision({ type: 'REJECT' }) }}>Request correction</button>
-        <button type="button" className="ga-btn-primary" disabled={!selected || loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>
+        {selected ? <button type="button" className="ga-btn-primary" disabled={loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>
+          : <button type="button" className="ga-btn-primary" disabled={!results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(account)}>Register and link beneficiary</button>}
       </div>
     </>}
     <ConfirmationDialog open={Boolean(decision)} onCancel={() => setDecision(null)} onConfirm={confirm} error={decisionError}
@@ -101,7 +102,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   </section>
 }
 
-export default function MobileAccountRequestsDialog({ isAdmin, token, barangays, onClose, onNavigate, onSessionExpired }) {
+export default function MobileAccountRequestsDialog({ isAdmin, token, barangays, onClose, onNavigate, onSessionExpired, onRegister }) {
   const dialogRef = useRef(null)
   const [status, setStatus] = useState('PENDING')
   const [page, setPage] = useState(1)
@@ -129,7 +130,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       {!data.mobileAuthenticationConfigured && <p className="border-b border-line bg-slate-50 px-6 py-3 text-sm leading-6 text-copy">Mobile integration is not connected yet. Requests will appear after your mobile backend is configured.</p>}
       {data.accounts.length === 0 ? <div className="px-6 py-10 text-center"><Icon name="mobile" className="mx-auto size-8 text-muted-copy" /><h3 className="mt-3 font-semibold">{status === 'PENDING' ? 'No accounts waiting for review' : 'No requests in this status'}</h3><p className="mt-2 text-sm leading-6 text-muted-copy">Existing imported beneficiaries stay in the beneficiary register. Mobile registration will request a link rather than create a second person.</p></div> : <div className="grid min-w-0 md:grid-cols-[16rem_minmax(0,1fr)]">
         <nav aria-label="Mobile account requests" className={`border-b border-line md:border-b-0 md:border-r ${selected ? 'hidden md:block' : ''}`}><ul className="divide-y divide-line">{data.accounts.map(account => <li key={account.accountId}><button type="button" aria-current={selectedId === account.accountId ? 'true' : undefined} onClick={() => setSelectedId(account.accountId)} className={`w-full p-5 text-left hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue ${selectedId === account.accountId ? 'bg-info-soft' : ''}`}><strong className="block break-words text-sm">{fullName(account)}</strong><span className="mt-1 block text-xs text-muted-copy">{date(account.birthDate)} · {barangays.find(item => item.barangayId === account.barangayId)?.barangayName ?? 'Service barangay'}</span><span className="mt-3 inline-flex items-center gap-2 text-xs font-semibold text-brand-blue">Review request<Icon name="chevronRight" className="size-3" /></span></button></li>)}</ul></nav>
-        <div className="min-w-0">{selected ? <><button type="button" onClick={() => setSelectedId('')} className="ga-btn-secondary m-5 mb-0 md:hidden"><Icon name="arrowLeft" className="size-4" />All requests</button><LinkReview isAdmin={isAdmin} key={`${selected.accountId}:${selected.revision}`} account={selected} token={token} onSessionExpired={onSessionExpired} onReviewed={message => { setNotice(message); refresh() }} onOpenRecord={beneficiaryId => { onClose(); onNavigate(`/beneficiaries?beneficiary=${beneficiaryId}`) }} /></> : <p className="p-6 text-sm leading-6 text-muted-copy">Choose a request to compare its submitted identity with existing beneficiary records.</p>}</div>
+        <div className="min-w-0">{selected ? <><button type="button" onClick={() => setSelectedId('')} className="ga-btn-secondary m-5 mb-0 md:hidden"><Icon name="arrowLeft" className="size-4" />All requests</button><LinkReview isAdmin={isAdmin} key={`${selected.accountId}:${selected.revision}`} account={selected} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={message => { setNotice(message); refresh() }} onOpenRecord={beneficiaryId => { onClose(); onNavigate(`/beneficiaries?beneficiary=${beneficiaryId}`) }} /></> : <p className="p-6 text-sm leading-6 text-muted-copy">Choose a request to compare its submitted identity with existing beneficiary records.</p>}</div>
       </div>}
       {data.pagination.totalPages > 1 && <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-6 py-4 text-sm"><span>Page {page} of {data.pagination.totalPages}</span><div className="flex gap-2">{[-1, 1].map(direction => <button type="button" key={direction} className="ga-btn-secondary" disabled={direction < 0 ? page <= 1 : page >= data.pagination.totalPages} onClick={() => { setPage(page + direction); setLoading(true); setSelectedId('') }}>{direction < 0 ? 'Previous' : 'Next'}</button>)}</div></footer>}
     </>}

@@ -25,6 +25,7 @@ import {
   replaceBeneficiaryDocument,
   removeBeneficiaryDocument,
   requestBarangays,
+  reviewMobileAccount,
   requestBeneficiary,
   requestBeneficiaryDocuments,
   requestBeneficiaryList,
@@ -59,19 +60,24 @@ function PageSkeleton() {
   return <div className="mt-6 grid items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(22rem,0.8fr)]" role="status" aria-label="Loading beneficiary records"><div className="ga-card p-5"><Skeleton className="h-12 w-full" />{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="mt-4 h-16 w-full" />)}</div><div className="ga-card p-6"><Skeleton className="h-6 w-48" /><Skeleton className="mt-5 h-36 w-full" /><Skeleton className="mt-4 h-28 w-full" /></div></div>
 }
 
-function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFacilitator, onClose, onSave }) {
+function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFacilitator, mobileRequest, onClose, onSave }) {
   const dialogRef = useRef(null)
   const errorRef = useRef(null)
   const bodyRef = useRef(null)
-  const [form, setForm] = useState(() => beneficiary ? {
-    firstName: beneficiary.firstName ?? '', middleName: beneficiary.middleName ?? '', lastName: beneficiary.lastName ?? '',
-    birthDate: beneficiary.birthDate?.slice(0, 10) ?? '', sex: beneficiary.sex ?? '', address: beneficiary.address ?? '',
-    sitioPurok: beneficiary.sitioPurok ?? '', barangayId: beneficiary.barangayId ?? '', contactNumber: beneficiary.contactNumber ?? '', email: beneficiary.email ?? '',
-    philsysNumber: beneficiary.philsysNumber ?? '', status: beneficiary.status ?? 'ACTIVE',
+  const initialRecord = beneficiary ?? mobileRequest
+  const [form, setForm] = useState(() => initialRecord ? {
+    firstName: initialRecord.firstName ?? '', middleName: initialRecord.middleName ?? '', lastName: initialRecord.lastName ?? '',
+    birthDate: initialRecord.birthDate?.slice(0, 10) ?? '', sex: initialRecord.sex ?? '', address: initialRecord.address ?? '',
+    sitioPurok: initialRecord.sitioPurok ?? '', barangayId: initialRecord.barangayId ?? '', contactNumber: initialRecord.contactNumber ?? '', email: initialRecord.email ?? '',
+    philsysNumber: initialRecord.philsysNumber ?? '', status: beneficiary?.status ?? 'ACTIVE',
   } : emptyBeneficiaryForm)
+  const [evidence, setEvidence] = useState('')
+  const [identityChecked, setIdentityChecked] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [formError, setFormError] = useState('')
+  const selectedBarangay = barangays.find(item => item.barangayId === form.barangayId)
+  const lockedBarangay = isFacilitator ? assignedBarangay : mobileRequest ? selectedBarangay ?? { barangayId: mobileRequest.barangayId, barangayName: 'Barangay from mobile request' } : null
 
   useEffect(() => {
     dialogRef.current?.showModal()
@@ -97,12 +103,15 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
       setReviewing(true)
       return
     }
+    if (mobileRequest && (!identityChecked || evidence.trim().length < 5)) {
+      return setFormError('Confirm the identity and describe the evidence you checked.')
+    }
     setIsSaving(true)
     const payload = { ...form }
     if (isFacilitator) delete payload.barangayId
     if (!beneficiary || isFacilitator) delete payload.status
     try {
-      await onSave(payload)
+      await onSave(payload, evidence.trim())
       dialogRef.current?.close()
     } catch (error) {
       setFormError(getAuthErrorMessage(error))
@@ -118,12 +127,12 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
           {['Beneficiary details', 'Review and save'].map((label, index) => <li key={label} aria-current={index === Number(reviewing) ? 'step' : undefined} className="flex items-center gap-2 aria-[current=step]:font-semibold aria-[current=step]:text-brand-blue">
             {index > 0 && <Icon name="chevronRight" className="size-3" />}<span>{index + 1}. {label}</span>
           </li>)}
-        </ol><h2 id="beneficiary-form-title" className="mt-2 text-2xl font-extrabold">{reviewing ? 'Check beneficiary details' : beneficiary ? 'Update beneficiary record' : 'Register a beneficiary'}</h2><p id="beneficiary-form-help" className="mt-2 text-sm leading-6 text-muted-copy">{reviewing ? 'Confirm the details below. Choose Change details to make a correction.' : 'Enter the verified details, then review before saving.'}</p></div><button type="button" disabled={isSaving} onClick={() => dialogRef.current?.close()} aria-label="Close beneficiary form" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button></header>
+        </ol><h2 id="beneficiary-form-title" className="mt-2 text-2xl font-extrabold">{reviewing ? 'Check beneficiary details' : mobileRequest ? 'Register and link beneficiary' : beneficiary ? 'Update beneficiary record' : 'Register a beneficiary'}</h2><p id="beneficiary-form-help" className="mt-2 text-sm leading-6 text-muted-copy">{reviewing ? 'Confirm the details below. Choose Change details to make a correction.' : mobileRequest ? 'Verify the details submitted from mobile and complete the required fields.' : 'Enter the verified details, then review before saving.'}</p></div><button type="button" disabled={isSaving} onClick={() => dialogRef.current?.close()} aria-label="Close beneficiary form" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button></header>
         <div ref={bodyRef} onFocusCapture={event => { if (event.target.matches('input, select, textarea')) event.target.scrollIntoView({ block: 'nearest' }) }} className="min-h-0 flex-1 overflow-y-auto scroll-py-4 px-4 py-4 sm:px-7">
           {formError && <div ref={errorRef} tabIndex={-1} role="alert" className="mb-5 scroll-mt-4 rounded-lg border border-red-200 bg-danger-soft p-4 text-sm text-brand-red outline-none focus-visible:outline-2 focus-visible:outline-brand-red"><p className="font-semibold">Check the beneficiary details</p><p className="mt-1 leading-6">{formError}</p></div>}
           {reviewing ? <section aria-labelledby="beneficiary-review-heading"><h3 id="beneficiary-review-heading" tabIndex={-1} className="text-lg font-bold text-ink outline-none">Details to save</h3>{[
             ['Personal details', 'profile', [['Name', fullName(form)], ['Birth date', displayDate(form.birthDate)], ['Sex', humanize(form.sex)], ['PhilSys number', form.philsysNumber || 'Not provided']]],
-            ['Address', 'location', [['City', isFacilitator ? assignedBarangay?.city || 'Not recorded' : barangays.find(item => item.barangayId === form.barangayId)?.city || 'Not selected'], ['Barangay', isFacilitator ? assignedBarangay?.barangayName ?? 'Your assigned barangay' : barangays.find(item => item.barangayId === form.barangayId)?.barangayName ?? 'Not selected'], ['Sitio / Purok', form.sitioPurok || 'Not provided'], ['Complete address', form.address]]],
+            ['Address', 'location', [['City', (lockedBarangay ?? selectedBarangay)?.city || 'Not recorded'], ['Barangay', (lockedBarangay ?? selectedBarangay)?.barangayName || 'Not selected'], ['Sitio / Purok', form.sitioPurok || 'Not provided'], ['Complete address', form.address]]],
             ['Contact details', 'mobile', [['Mobile number', form.contactNumber || 'Not provided'], ['Email address', form.email || 'Not provided']]],
             ...(beneficiary && !isFacilitator ? [['Record status', 'security', [['Status', humanize(form.status)]]]] : []),
           ].map(([title, icon, rows]) => <section key={title} className="mt-5 border-t border-line pt-4"><h4 className="flex items-center gap-2 text-sm font-semibold text-ink"><Icon name={icon} className="size-4 text-brand-blue" />{title}</h4><dl className="mt-2 divide-y divide-line text-sm">{rows.map(([label, value]) => <div key={label} className="grid min-w-0 gap-1 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"><dt className="text-muted-copy">{label}</dt><dd className="[overflow-wrap:anywhere] font-semibold leading-6 text-ink">{value}</dd></div>)}</dl></section>)}<p className="mt-5 border-l-2 border-brand-blue bg-info-soft px-4 py-3 text-sm leading-6 text-copy">This saves the beneficiary record. Supporting documents and program enrollment are handled next.</p></section> : <fieldset disabled={isSaving} className="min-w-0 space-y-5">
@@ -137,7 +146,7 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
               <FormField label="PhilSys number" id="beneficiary-philsys" icon="idCard" optional maxLength="50" value={form.philsysNumber} onChange={value => change('philsysNumber', value)} />
             </div></fieldset>
             <fieldset className="min-w-0 border-t border-line pt-5"><legend className="float-left mb-4 flex w-full items-center gap-2 text-base font-bold text-ink"><Icon name="location" className="size-5 text-brand-blue" />Address</legend><div className="clear-both grid gap-x-4 gap-y-5 sm:grid-cols-2">
-              <LocationFields idPrefix="beneficiary" barangays={barangays} barangayId={form.barangayId} sitioPurok={form.sitioPurok} lockedBarangay={isFacilitator ? assignedBarangay : null} onChange={patch => { setForm(current => ({ ...current, ...patch })); setFormError('') }} />
+              <LocationFields idPrefix="beneficiary" barangays={barangays} barangayId={form.barangayId} sitioPurok={form.sitioPurok} lockedBarangay={lockedBarangay} lockedBarangayHint={mobileRequest ? 'Uses the barangay from the mobile request.' : undefined} onChange={patch => { setForm(current => ({ ...current, ...patch })); setFormError('') }} />
               <div className="sm:col-span-2"><label htmlFor="beneficiary-address" className="ga-label">Complete address</label><textarea id="beneficiary-address" required rows="3" maxLength="2000" placeholder="House or lot number, street, barangay, and city / municipality" value={form.address} onChange={event => change('address', event.target.value)} className="ga-input mt-2 min-h-24 resize-y py-3" /></div>
             </div></fieldset>
             <fieldset className="min-w-0 border-t border-line pt-5"><legend className="float-left mb-4 flex w-full items-center gap-2 text-base font-bold text-ink"><Icon name="mobile" className="size-5 text-brand-blue" />Contact details</legend><div className="clear-both grid gap-x-4 gap-y-5 sm:grid-cols-2">
@@ -146,8 +155,13 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
             </div></fieldset>
             {beneficiary && !isFacilitator && <div className="border-t border-line pt-5"><label htmlFor="beneficiary-status" className="ga-label">Record status</label><select id="beneficiary-status" value={form.status} onChange={event => change('status', event.target.value)} className="ga-input mt-2">{beneficiaryStatuses.slice(1).map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></div>}
           </fieldset>}
+          {reviewing && mobileRequest && <fieldset disabled={isSaving} className="mt-5 space-y-4 border-t border-line pt-4">
+            <legend className="font-semibold text-ink">Staff verification</legend>
+            <div><label htmlFor="beneficiary-link-evidence" className="ga-label">Evidence checked</label><textarea id="beneficiary-link-evidence" className="ga-input mt-2 min-h-24 resize-y" rows="3" required minLength={5} maxLength={2000} value={evidence} onChange={event => { setEvidence(event.target.value); setFormError('') }} /></div>
+            <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={identityChecked} required onChange={event => { setIdentityChecked(event.target.checked); setFormError('') }} /><span>I verified the person’s identity and account ownership and checked for an existing beneficiary record.</span></label>
+          </fieldset>}
         </div>
-        <footer className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-white px-4 py-4 sm:flex-row sm:justify-end sm:px-7"><button type="button" onClick={() => { if (reviewing) { setReviewing(false); setFormError('') } else dialogRef.current?.close() }} disabled={isSaving} className="ga-btn-secondary">{reviewing && <Icon name="arrowLeft" className="size-4" />}{reviewing ? 'Change details' : 'Cancel'}</button><button type="submit" disabled={isSaving} className="ga-btn-primary">{isSaving ? <LoadingLabel>Saving...</LoadingLabel> : <>{reviewing ? beneficiary ? 'Save changes' : 'Register beneficiary' : 'Review beneficiary details'}<Icon name={reviewing ? 'check' : 'arrowRight'} className="size-4" /></>}</button></footer>
+        <footer className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-white px-4 py-4 sm:flex-row sm:justify-end sm:px-7"><button type="button" onClick={() => { if (reviewing) { setReviewing(false); setIdentityChecked(false); setFormError('') } else dialogRef.current?.close() }} disabled={isSaving} className="ga-btn-secondary">{reviewing && <Icon name="arrowLeft" className="size-4" />}{reviewing ? 'Change details' : 'Cancel'}</button><button type="submit" disabled={isSaving} className="ga-btn-primary">{isSaving ? <LoadingLabel>Saving...</LoadingLabel> : <>{reviewing ? mobileRequest ? 'Register and link beneficiary' : beneficiary ? 'Save changes' : 'Register beneficiary' : 'Review beneficiary details'}<Icon name={reviewing ? 'check' : 'arrowRight'} className="size-4" /></>}</button></footer>
       </form>
     </dialog>
   )
@@ -281,14 +295,26 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
     requestAnimationFrame(() => document.getElementById('beneficiary-list-heading')?.focus())
   }
 
-  async function saveBeneficiary(payload) {
+  async function saveBeneficiary(payload, evidence) {
     try {
-      const saved = formState?.beneficiary
-        ? await updateBeneficiary(session.accessToken, formState.beneficiary.beneficiaryId, payload)
-        : await createBeneficiary(session.accessToken, payload)
-      toast.success(formState?.beneficiary ? 'Beneficiary record updated.' : 'Beneficiary registered.', { description: `${fullName(saved)} is ready for document processing.` })
+      const { beneficiary, mobileRequest } = formState
+      let savedId
+      if (mobileRequest) {
+        const account = await reviewMobileAccount(session.accessToken, mobileRequest.accountId, {
+          decision: 'REGISTER_AND_LINK', revision: mobileRequest.revision, beneficiary: payload, confirmedIdentity: true, note: evidence,
+        })
+        savedId = account.beneficiaryId
+        setMobileRequestsOpen(false)
+        toast.success('Beneficiary registered and mobile account linked.')
+      } else {
+        const saved = beneficiary
+          ? await updateBeneficiary(session.accessToken, beneficiary.beneficiaryId, payload)
+          : await createBeneficiary(session.accessToken, payload)
+        savedId = saved.beneficiaryId
+        toast.success(beneficiary ? 'Beneficiary record updated.' : 'Beneficiary registered.', { description: `${fullName(saved)} is ready for document processing.` })
+      }
       setFormState(null)
-      openBeneficiary(saved.beneficiaryId)
+      openBeneficiary(savedId)
       setReload((value) => value + 1)
     } catch (requestError) {
       handleError(requestError)
@@ -504,9 +530,9 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
         </div>
       )}
 
-      {mobileRequestsOpen && <MobileAccountRequestsDialog isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onClose={() => { setMobileRequestsOpen(false); setReload(value => value + 1) }} />}
+      {mobileRequestsOpen && <MobileAccountRequestsDialog isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={mobileRequest => setFormState({ mobileRequest })} onClose={() => { setMobileRequestsOpen(false); setReload(value => value + 1) }} />}
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
-      {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? 'new'} beneficiary={formState.beneficiary} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
+      {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
       {reviewDialog && <ConfirmationDialog open error={reviewError} title={reviewDialog.decision === 'ACCEPTED' ? 'Accept this document?' : 'Reject this document?'} description={reviewDialog.decision === 'ACCEPTED' ? 'The document will count toward the program requirements for this beneficiary.' : 'The facilitator will see your reason and must upload a corrected replacement.'} actionLabel={reviewDialog.decision === 'ACCEPTED' ? 'Accept document' : 'Reject document'} destructive={reviewDialog.decision === 'REJECTED'} reasonLabel={reviewDialog.decision === 'REJECTED' ? 'Correction reason' : undefined} onCancel={() => setReviewDialog(null)} onConfirm={reviewDocument} />}
       {previewDocument && <BeneficiaryDocumentPreview key={previewDocument.documentId} document={previewDocument} beneficiaryId={selectedId} token={session.accessToken} onSessionExpired={onSessionExpired} onClose={() => setPreviewDocument(null)} />}
       {removeDocument && <ConfirmationDialog open destructive title="Remove this upload?" actionLabel="Remove upload" error={removeError} description="This upload will leave the current document list and stop counting toward program requirements. The stored file and audit history are retained. Accepted documents and files attached to burial referrals cannot be removed here." onCancel={() => setRemoveDocument(null)} onConfirm={confirmDocumentRemoval}><div className="mt-4 flex items-start gap-3 rounded-lg border border-line bg-slate-50 p-4"><Icon name="reports" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><div className="min-w-0 text-sm leading-6"><p className="font-semibold [overflow-wrap:anywhere]">{removeDocument.documentName || humanize(removeDocument.documentType)}</p><p className="text-muted-copy [overflow-wrap:anywhere]">{removeDocument.originalFileName}</p></div></div></ConfirmationDialog>}
