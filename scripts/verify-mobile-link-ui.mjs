@@ -6,17 +6,19 @@ import { chromium, expect } from '@playwright/test'
 
 // Synthetic accounts and mocked APIs only. No live account is linked.
 const root = fileURLToPath(new URL('../', import.meta.url))
-const artifacts = `${root}/artifacts/mobile-link-ui`
+const artifacts = process.env.MOBILE_REQUEST_TEST_ARTIFACTS ?? `${root}/artifacts/mobile-link-ui`
 const barangay = { barangayId: '11111111-1111-4111-8111-111111111111', barangayName: 'San Nicolas', city: 'Cebu City' }
 const person = { beneficiaryId: '22222222-2222-4222-8222-222222222222', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, barangay, address: '12 Test Street', status: 'ACTIVE' }
 const account = { accountId: '33333333-3333-4333-8333-333333333333', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, status: 'PENDING', revision: 1 }
 const newAccount = { ...account, accountId: '77777777-7777-4777-8777-777777777777', firstName: 'Ana', lastName: 'Salvador' }
 const newPersonId = '88888888-8888-4888-8888-888888888888'
+const intake = { intakeId: newAccount.accountId, kind: 'REGISTRATION', status: 'SUBMITTED', revision: 1, details: { ...newAccount, address: '20 Fixture Street', sex: 'FEMALE' },
+  files: [{ fileId: '99999999-9999-4999-8999-999999999999', documentType: 'VALID_ID', originalFileName: 'Synthetic ID.png', mimeType: 'image/png', isPhotoId: true }], faceCheck: { result: 'NOT_CHECKED' } }
 const user = { userId: '44444444-4444-4444-8444-444444444444', fullName: 'Fixture Reviewer', employeeId: 'SYS-TEST', role: 'SYSTEM_ADMIN', barangayId: barangay.barangayId, isActive: true, totpEnabled: true }
 const fixture = `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">
 import React from 'react';import {createRoot} from 'react-dom/client';import Page from '/src/pages/BeneficiaryManagementPage.jsx';import '/src/index.css';
 const root=createRoot(document.getElementById('root')),noop=()=>{},user={...${JSON.stringify(user)},role:new URLSearchParams(location.search).get('role')||'SYSTEM_ADMIN'};
-root.render(React.createElement(Page,{session:{user,accessToken:'fixture'},onLogout:noop,onNavigate:noop,onSessionExpired:()=>{throw Error('Unexpected session expiry')}}));
+root.render(React.createElement(Page,{session:{user,accessToken:'fixture'},onLogout:noop,onNavigate:path=>location.assign('/__mobile-link'+new URL(path,location.origin).search),onSessionExpired:()=>{throw Error('Unexpected session expiry')}}));
 </script></body></html>`
 const vite = await createServer({ root, cacheDir: `${root}/node_modules/.vite-mobile-link`, logLevel: 'error', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://mobile-link.example.test/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{ name: 'mobile-link-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__mobile-link')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, fixture)) }) } }] })
 let browser, listFailures = 1, conflict = true, configured = true, mutations = 0
@@ -31,6 +33,13 @@ try {
   await context.route('https://mobile-link.example.test/api/v1/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/v1', '')
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: { code: 'FIXTURE_ERROR', message: data } }) })
+    if (path === '/mobile-account-requests/summary') return respond({ pendingCount: accounts.filter(item => item.status === 'PENDING').length })
+    if (path === `/mobile-account-requests/intakes/${intake.intakeId}`) return respond({ intake })
+    if (path.endsWith('/face-check')) {
+      assert.equal(route.request().postDataJSON().revision, 1)
+      return respond({ revision: 2, result: 'MATCHED', source: 'PHOTO_ID', beneficiaryId: null })
+    }
+    if (path.includes('/intakes/') && path.includes('/documents/')) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6XcAAAAASUVORK5CYII=', 'base64') })
     if (path === '/mobile-account-requests') {
       if (listFailures-- > 0) return respond('Temporary fixture outage. Please retry.', 503)
       const items = accounts.filter(item => item.status === url.searchParams.get('status'))
@@ -50,6 +59,7 @@ try {
         assert.equal(body.beneficiary.firstName, newAccount.firstName)
         assert.equal(body.beneficiary.birthDate, newAccount.birthDate)
         assert.equal(body.beneficiary.address, '20 Fixture Street')
+        assert.equal(body.intakeRevision, 2)
         Object.assign(saved, { status: 'LINKED', beneficiaryId: newPersonId, beneficiary: { ...body.beneficiary, beneficiaryId: newPersonId }, revision: 2 })
         return respond({ account: saved })
       }
@@ -57,6 +67,7 @@ try {
       await new Promise(resolve => setTimeout(resolve, 200))
       return respond({ account: saved })
     }
+    if (path === `/mobile-account-requests/${newAccount.accountId}`) return respond({ account: accounts.find(item => item.accountId === newAccount.accountId) })
     if (path === '/beneficiaries') {
       const items = url.searchParams.get('search') === newAccount.lastName ? [] : [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }]
       return respond({ beneficiaries: items, pagination: pagination(items) })
@@ -69,11 +80,18 @@ try {
   })
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${origin}/__mobile-link`)
-  await page.getByRole('button', { name: 'Mobile account requests', exact: true }).click()
+  const trigger = page.getByRole('button', { name: /^Mobile account requests/ })
+  await expect(trigger).toHaveAccessibleName('Mobile account requests, 1 awaiting review')
+  await trigger.click()
   const outer = page.getByRole('dialog', { name: 'Mobile account requests', exact: true })
   await expect(outer.getByRole('alert')).toContainText('Temporary fixture outage')
   await outer.getByRole('button', { name: 'Try again', exact: true }).click()
-  await outer.getByRole('button', { name: /Maria Santos.*Review request/ }).click()
+  const initialRow = outer.getByRole('button', { name: /Maria Santos.*Review request/ })
+  await expect(initialRow).toBeVisible()
+  assert.ok((await initialRow.boundingBox()).width > (await outer.boundingBox()).width * 0.9)
+  await expect(outer.getByText('Choose a request to compare', { exact: false })).toHaveCount(0)
+  await page.screenshot({ path: `${artifacts}/inbox-1440.png`, fullPage: true })
+  await initialRow.click()
   await expect(outer.getByRole('radio').last()).toBeDisabled()
   const review = outer.getByRole('button', { name: 'Review account link', exact: true })
   await expect(review).toHaveCount(0)
@@ -87,6 +105,7 @@ try {
   await confirm.getByRole('button', { name: 'Confirm account link' }).click()
   await expect(confirm.getByRole('alert')).toContainText('Refresh')
   await confirm.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await outer.getByRole('button', { name: 'Back to requests' }).click()
   await outer.getByRole('button', { name: 'Refresh', exact: true }).click()
   await outer.getByRole('button', { name: /Maria Santos.*Review request/ }).click()
   await outer.getByRole('radio').first().check(); await review.click()
@@ -100,6 +119,7 @@ try {
   await expect(outer.getByRole('button', { name: 'Open beneficiary record' })).toBeVisible()
   await expect(outer.getByRole('button', { name: 'Review account link' })).toHaveCount(0)
   accounts.push({ ...account, accountId: '66666666-6666-4666-8666-666666666666', firstName: 'Mariel' })
+  await outer.getByRole('button', { name: 'Back to requests' }).click()
   await outer.getByLabel('Request status').selectOption('PENDING')
   await outer.getByRole('button', { name: /Mariel Santos.*Review request/ }).click()
   await outer.getByRole('button', { name: 'Request correction', exact: true }).click()
@@ -114,7 +134,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 })
   await outer.getByLabel('Request status').selectOption('REJECTED')
   await outer.getByRole('button', { name: /Mariel Santos.*Review request/ }).click()
-  await expect(outer.getByRole('button', { name: 'All requests' })).toBeVisible()
+  await expect(outer.getByRole('button', { name: 'Back to requests' })).toBeVisible()
   await page.screenshot({ path: `${artifacts}/correction-390.png`, fullPage: true })
   for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 })
@@ -122,18 +142,24 @@ try {
     assert.equal(await outer.evaluate(dialog => dialog.scrollWidth > dialog.clientWidth + 1), false)
   }
   await page.keyboard.press('Escape'); await expect(outer).not.toBeVisible()
-  accounts.push({ ...newAccount })
-  await page.getByRole('button', { name: 'Mobile account requests', exact: true }).click()
-  await outer.getByRole('button', { name: /Ana Salvador.*Review request/ }).click()
+  accounts.push({ ...newAccount, intakes: [{ intakeId: intake.intakeId }] })
+  await page.goto(`${origin}/__mobile-link?mobileRequest=${newAccount.accountId}&requestType=REGISTRATION`)
   await expect(outer.getByText('No records found.', { exact: false })).toBeVisible()
+  await outer.getByRole('button', { name: 'Preview', exact: true }).click()
+  const preview = page.getByRole('dialog', { name: 'Document preview', exact: true })
+  await expect(preview.getByRole('img')).toBeVisible()
+  await preview.getByRole('button', { name: 'Close document preview' }).click()
+  await expect(outer.getByRole('button', { name: 'Register and link beneficiary', exact: true })).toBeDisabled()
+  await outer.getByRole('button', { name: 'Check face against photo ID' }).click()
+  await expect(outer.getByText('Face check passed for this action')).toBeVisible()
   await outer.getByRole('button', { name: 'Register and link beneficiary', exact: true }).click()
   const registration = page.locator('dialog').filter({ has: page.locator('#beneficiary-form-title') })
   await expect(registration.getByLabel('First name')).toHaveValue(newAccount.firstName)
   await expect(registration.getByLabel('Last name')).toHaveValue(newAccount.lastName)
   await expect(registration.getByLabel('Birth date')).toHaveValue(newAccount.birthDate)
   await expect(registration.getByLabel('Barangay', { exact: true })).toBeDisabled()
-  await registration.getByLabel('Sex', { exact: true }).selectOption('FEMALE')
-  await registration.getByLabel('Complete address').fill('20 Fixture Street')
+  await expect(registration.getByLabel('Sex', { exact: true })).toHaveValue('FEMALE')
+  await expect(registration.getByLabel('Complete address')).toHaveValue('20 Fixture Street')
   await registration.getByRole('button', { name: 'Review beneficiary details' }).click()
   await registration.getByRole('button', { name: 'Register and link beneficiary' }).click()
   assert.equal(mutations, 2)
@@ -146,8 +172,8 @@ try {
   assert.equal(mutations, 3)
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
-    await expect(page.getByRole('button', { name: 'Mobile account requests', exact: true })).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
+    await expect(trigger).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: existing record linking, registration with no match, correction, scoped entry points, conflicts, and keyboard close at desktop and mobile widths. APIs mocked; no live account changed.')
+  console.log('Passed: full-width inbox, pending badge, direct request links, evidence previews, face-review gate, prefill, correction, and desktop and mobile layouts. APIs mocked; no live account changed.')
 } finally { await browser?.close(); await vite.close() }

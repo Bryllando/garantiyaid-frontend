@@ -700,6 +700,43 @@ export async function requestMobileAccounts(token, filters = {}) {
   return data
 }
 
+export async function requestMobileRequestCount(token) {
+  const data = await requestJson('/mobile-account-requests/summary', { token, method: 'GET' })
+  if (!Number.isInteger(data?.pendingCount)) throw new Error('Unable to load the mobile request count.')
+  return data.pendingCount
+}
+
+export async function requestMobileAccount(token, id) {
+  const data = await requestJson(`/mobile-account-requests/${encodeURIComponent(id)}`, { token, method: 'GET' })
+  if (!data?.account) throw new Error('Unable to load the mobile account request.')
+  return data.account
+}
+
+export async function requestMobileBurialIntakes(token, filters) {
+  const data = await requestJson(`/mobile-account-requests/intakes${queryString(filters)}`, { token, method: 'GET' })
+  if (!Array.isArray(data?.intakes) || !data.pagination) throw new Error('Unable to load mobile burial requests.')
+  return data
+}
+
+export async function requestMobileIntake(token, id) {
+  const data = await requestJson(`/mobile-account-requests/intakes/${encodeURIComponent(id)}`, { token, method: 'GET' })
+  if (!data?.intake) throw new Error('Unable to load the submitted evidence.')
+  return data.intake
+}
+
+export function checkMobileIntakeFace(token, id, body) {
+  return requestJson(`/mobile-account-requests/intakes/${encodeURIComponent(id)}/face-check`, { token, body })
+}
+
+export function reviewMobileBurialIntake(token, id, body) {
+  return requestJson(`/mobile-account-requests/intakes/${encodeURIComponent(id)}/burial-review`, { token, body })
+}
+
+export function downloadMobileIntakeEvidence(token, intakeId, fileId, { signal } = {}) {
+  const path = `/mobile-account-requests/intakes/${encodeURIComponent(intakeId)}/${fileId ? `documents/${encodeURIComponent(fileId)}` : 'selfie'}`
+  return downloadStaffFile(token, path, signal)
+}
+
 export function reviewMobileIdentity(token, accountId, body) {
   return requestJson(`/mobile-account-requests/${encodeURIComponent(accountId)}/identity`, { token, body })
 }
@@ -929,8 +966,8 @@ export async function removeBeneficiaryDocument(token, beneficiaryId, documentId
   return data
 }
 
-export async function downloadBeneficiaryDocument(token, beneficiaryId, documentId, { signal } = {}) {
-  const response = await fetch(`${API_BASE_URL}/beneficiaries/${beneficiaryId}/documents/${documentId}/download`, {
+async function downloadStaffFile(token, path, signal) {
+  const response = await fetch(`${API_BASE_URL}${path}`, {
     headers: { Authorization: `Bearer ${currentStaffToken(token)}` },
     ...(signal ? { signal } : {}),
   })
@@ -942,6 +979,10 @@ export async function downloadBeneficiaryDocument(token, beneficiaryId, document
     throw error
   }
   return response.blob()
+}
+
+export function downloadBeneficiaryDocument(token, beneficiaryId, documentId, { signal } = {}) {
+  return downloadStaffFile(token, `/beneficiaries/${beneficiaryId}/documents/${documentId}/download`, signal)
 }
 
 export async function requestPrograms(token, filters = {}) {

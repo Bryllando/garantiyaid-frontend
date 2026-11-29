@@ -25,6 +25,7 @@ import {
   replaceBeneficiaryDocument,
   removeBeneficiaryDocument,
   requestBarangays,
+  requestMobileRequestCount,
   reviewMobileAccount,
   requestBeneficiary,
   requestBeneficiaryDocuments,
@@ -194,6 +195,11 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const [formState, setFormState] = useState(null)
   const [importOpen, setImportOpen] = useState(false)
   const [mobileRequestsOpen, setMobileRequestsOpen] = useState(false)
+  const [mobileRequestCount, setMobileRequestCount] = useState(0)
+  const [mobileCountRefresh, setMobileCountRefresh] = useState(0)
+  const requestQuery = new URLSearchParams(window.location.search)
+  const mobileRequestId = requestQuery.get('mobileRequest')
+  const mobileRequestType = requestQuery.get('requestType')
   const [reviewDialog, setReviewDialog] = useState(null)
   const [reviewError, setReviewError] = useState('')
   const [previewDocument, setPreviewDocument] = useState(null)
@@ -217,6 +223,40 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   function handleError(requestError) {
     if (isSessionExpiredError(requestError)) return onSessionExpired()
     toast.error(getAuthErrorMessage(requestError))
+  }
+
+  useEffect(() => {
+    if (!canManage) return
+    let active = true
+    let generation = 0
+    function refresh() {
+      if (document.visibilityState !== 'visible') return
+      const current = ++generation
+      requestMobileRequestCount(session.accessToken).then(count => {
+        if (active && current === generation) setMobileRequestCount(count)
+      }).catch(failure => {
+        if (active && isSessionExpiredError(failure)) onSessionExpired()
+      })
+    }
+    refresh()
+    const timer = window.setInterval(refresh, 30_000)
+    document.addEventListener('visibilitychange', refresh)
+    window.addEventListener('garantiyaid:staff-notification', refresh)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refresh)
+      window.removeEventListener('garantiyaid:staff-notification', refresh)
+    }
+  }, [canManage, mobileCountRefresh, session.accessToken, onSessionExpired])
+
+  function closeMobileRequests() {
+    setMobileRequestsOpen(false)
+    const url = new URL(window.location.href)
+    url.searchParams.delete('mobileRequest')
+    url.searchParams.delete('requestType')
+    window.history.replaceState({}, '', url)
+    setMobileCountRefresh(value => value + 1)
   }
 
   useEffect(() => {
@@ -302,9 +342,10 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       if (mobileRequest) {
         const account = await reviewMobileAccount(session.accessToken, mobileRequest.accountId, {
           decision: 'REGISTER_AND_LINK', revision: mobileRequest.revision, beneficiary: payload, confirmedIdentity: true, note: evidence,
+          ...(mobileRequest.intakeRevision ? { intakeRevision: mobileRequest.intakeRevision } : {}),
         })
         savedId = account.beneficiaryId
-        setMobileRequestsOpen(false)
+        closeMobileRequests()
         toast.success('Beneficiary registered and mobile account linked.')
       } else {
         const saved = beneficiary
@@ -451,7 +492,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
           <p className="ga-page-copy">{role === 'SYSTEM_ADMIN' ? 'Register records, check supporting documents, and submit beneficiaries to active assistance programs.' : 'Register, maintain, and review beneficiary records through the access allowed for your official role.'}</p>
         </div>
         {canManage && <div className="ga-page-actions">
-          <button type="button" onClick={() => setMobileRequestsOpen(true)} className="ga-btn-secondary"><Icon name="mobile" className="size-4" />Mobile account requests</button>
+          <button type="button" onClick={() => setMobileRequestsOpen(true)} className="ga-btn-secondary" aria-label={mobileRequestCount ? 'Mobile account requests, ' + mobileRequestCount + ' awaiting review' : undefined}><Icon name="mobile" className="size-4" />Mobile account requests{mobileRequestCount > 0 && <span aria-hidden="true" className="inline-flex min-w-6 items-center justify-center rounded-full bg-brand-red px-1.5 py-0.5 text-xs font-bold text-white">{mobileRequestCount > 99 ? '99+' : mobileRequestCount}</span>}</button>
           <button type="button" onClick={() => setImportOpen(true)} className="ga-btn-secondary">Import beneficiaries</button>
           <button type="button" onClick={() => setFormState({ beneficiary: null })} className="ga-btn-primary">Register beneficiary</button>
         </div>}
@@ -530,7 +571,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
         </div>
       )}
 
-      {mobileRequestsOpen && <MobileAccountRequestsDialog isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={mobileRequest => setFormState({ mobileRequest })} onClose={() => { setMobileRequestsOpen(false); setReload(value => value + 1) }} />}
+      {canManage && (mobileRequestsOpen || mobileRequestId) && <MobileAccountRequestsDialog key={`mobile-requests:${mobileRequestId ?? 'inbox'}`} initialRequestId={mobileRequestId} initialRequestType={mobileRequestType} isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={mobileRequest => setFormState({ mobileRequest })} onChanged={() => setMobileCountRefresh(value => value + 1)} onClose={() => { closeMobileRequests(); setReload(value => value + 1) }} />}
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
       {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
       {reviewDialog && <ConfirmationDialog open error={reviewError} title={reviewDialog.decision === 'ACCEPTED' ? 'Accept this document?' : 'Reject this document?'} description={reviewDialog.decision === 'ACCEPTED' ? 'The document will count toward the program requirements for this beneficiary.' : 'The facilitator will see your reason and must upload a corrected replacement.'} actionLabel={reviewDialog.decision === 'ACCEPTED' ? 'Accept document' : 'Reject document'} destructive={reviewDialog.decision === 'REJECTED'} reasonLabel={reviewDialog.decision === 'REJECTED' ? 'Correction reason' : undefined} onCancel={() => setReviewDialog(null)} onConfirm={reviewDocument} />}

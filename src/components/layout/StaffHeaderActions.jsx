@@ -154,6 +154,7 @@ export function StaffNotificationCenter({ accessToken, onNavigate }) {
       },
       onUpdate: () => {
         setLiveMessage('New staff notification received.')
+        window.dispatchEvent(new Event('garantiyaid:staff-notification'))
         refresh()
       },
       onError: () => setLiveReady(false),
