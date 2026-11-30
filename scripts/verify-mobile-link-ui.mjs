@@ -25,6 +25,7 @@ root.render(React.createElement(Page,{session:{user,accessToken:'fixture'},onLog
 const vite = await createServer({ root, cacheDir: `${root}/node_modules/.vite-mobile-link`, logLevel: 'error', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://mobile-link.example.test/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{ name: 'mobile-link-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__mobile-link')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, fixture)) }) } }] })
 let browser, listFailures = 1, detailFailures = 1, evidenceFailures = 1, conflict = true, configured = true, mutations = 0
 let accounts = [{ ...account, createdAt: submittedAt }]
+let pendingListGate
 const errors = []
 const pagination = items => ({ page: 1, pageSize: 20, total: items.length, totalPages: items.length ? 1 : 0 })
 try {
@@ -52,6 +53,7 @@ try {
     if (path.includes('/intakes/') && path.includes('/documents/')) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6XcAAAAASUVORK5CYII=', 'base64') })
     if (path === '/mobile-account-requests') {
       if (listFailures-- > 0) return respond('Temporary fixture outage. Please retry.', 503)
+      if (url.searchParams.get('status') === 'PENDING') await pendingListGate
       const items = accounts.filter(item => item.status === url.searchParams.get('status'))
       return respond({ accounts: items, mobileAuthenticationConfigured: configured, pagination: pagination(items) })
     }
@@ -77,9 +79,10 @@ try {
       await new Promise(resolve => setTimeout(resolve, 200))
       return respond({ account: saved })
     }
-    if (path === `/mobile-account-requests/${newAccount.accountId}`) {
-      if (detailFailures-- > 0) return respond('Could not load the request.', 503)
-      return respond({ account: accounts.find(item => item.accountId === newAccount.accountId) })
+    const requestedAccount = accounts.find(item => path === `/mobile-account-requests/${item.accountId}`)
+    if (requestedAccount) {
+      if (requestedAccount.accountId === newAccount.accountId && detailFailures-- > 0) return respond('Could not load the request.', 503)
+      return respond({ account: requestedAccount })
     }
     if (path === '/beneficiaries') {
       const search = url.searchParams.get('search')
@@ -130,9 +133,17 @@ try {
   await outer.getByRole('radio').first().check(); await review.click()
   confirm = page.getByRole('dialog', { name: 'Link this mobile account?', exact: true })
   await confirm.getByRole('checkbox').check(); await confirm.getByLabel('Evidence checked and account ownership confirmed').fill('Verified official ID and mobile account ownership.')
-  await confirm.getByRole('button', { name: 'Confirm account link' }).evaluate(button => { button.click(); button.click() })
-  await expect(outer.getByRole('status').filter({ hasText: 'Mobile account linked' })).toBeVisible()
-  await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible()
+  let resumePendingList
+  pendingListGate = new Promise(resolve => { resumePendingList = resolve })
+  try {
+    await confirm.getByRole('button', { name: 'Confirm account link' }).evaluate(button => { button.click(); button.click() })
+    await expect(outer.getByRole('status').filter({ hasText: 'Mobile account linked' })).toBeVisible()
+    await expect(initialRow).toHaveCount(0)
+    await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible({ timeout: 2000 })
+  } finally {
+    resumePendingList()
+    pendingListGate = undefined
+  }
   await outer.screenshot({ path: `${artifacts}/success-empty-inbox.png`, animations: 'disabled' })
   assert.equal(mutations, 1)
   await outer.getByLabel('Request status').selectOption('LINKED')
@@ -234,10 +245,30 @@ try {
   await expect(statusFilter).toHaveValue('REJECTED')
   await expect(returnRow).toBeFocused()
   assert.equal(await list.evaluate(items => items.parentElement.scrollTop), scrollTop)
+
+  const reviewedElsewhere = { ...account, accountId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', firstName: 'Other', lastName: 'Reviewer' }
+  const staleRow = { ...account, accountId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', firstName: 'Stale', lastName: 'Request' }
+  accounts.push(reviewedElsewhere, staleRow)
+  await page.clock.install()
+  await page.goto(`${origin}/__mobile-link`)
+  await trigger.click()
+  const externalRow = outer.getByRole('button', { name: /Other Reviewer.*Review request/ })
+  await expect(externalRow).toBeVisible()
+  Object.assign(reviewedElsewhere, { status: 'LINKED', beneficiaryId: person.beneficiaryId, beneficiary: person, revision: 2 })
+  await page.clock.fastForward(10_100)
+  await expect(externalRow).toHaveCount(0)
+
+  Object.assign(staleRow, { status: 'LINKED', beneficiaryId: person.beneficiaryId, beneficiary: person, revision: 2 })
+  await outer.getByRole('button', { name: /Stale Request.*Review request/ }).click()
+  await expect(outer.getByRole('heading', { name: 'Linked beneficiary record' })).toBeVisible()
+  await expect(review).toHaveCount(0)
+  await outer.getByRole('button', { name: 'Back to requests' }).click()
+  await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible()
+
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
     await expect(trigger).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: full-width inbox, pending badge, request and evidence retries, evidence previews in review and registration, prefill, correction, and list position restoration. APIs mocked.')
+  console.log('Passed: completed requests leave the inbox before reload, open inbox follows other reviews, and stale rows open current details. Also checked badge, retries, evidence, registration, correction, and scroll restoration. APIs mocked.')
 } finally { await browser?.close(); await vite.close() }

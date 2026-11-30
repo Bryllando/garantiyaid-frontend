@@ -82,14 +82,14 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
         onReviewed(decision.type === 'APPROVE' ? 'Account identity approved.' : 'Identity returned for correction.')
         return
       }
-      await reviewMobileAccount(token, account.accountId, {
+      const updated = await reviewMobileAccount(token, account.accountId, {
         decision: decision.type, revision: account.revision, note,
         ...(intake ? { intakeRevision: intake.revision } : {}),
         ...(decision.type === 'REJECT' && correctionTargets.length ? { targets: correctionTargets } : {}),
         ...(decision.type === 'LINK' ? { beneficiaryId: decision.person.beneficiaryId, confirmedIdentity: true } : decision.type === 'RECOVERY' ? { beneficiaryId: decision.person.beneficiaryId } : {}),
       })
       setDecision(null)
-      onReviewed(decision.type === 'LINK' ? 'Mobile account linked to the existing beneficiary.' : decision.type === 'RECOVERY' ? 'Applicant referred to account recovery.' : 'Request returned for correction.')
+      onReviewed(decision.type === 'LINK' ? 'Mobile account linked to the existing beneficiary.' : decision.type === 'RECOVERY' ? 'Applicant referred to account recovery.' : 'Request returned for correction.', updated.status)
     } catch (failure) {
       if (isSessionExpiredError(failure)) onSessionExpired()
       else setDecisionError(`${getAuthErrorMessage(failure)} Close this confirmation and refresh the requests if the record changed.`)
@@ -172,14 +172,12 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
   const [data, setData] = useState(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const [selection, setSelection] = useState(() => initialRequestId ? { id: initialRequestId } : null)
+  const [selectedId, setSelectedId] = useState(initialRequestId ?? null)
   const [detail, setDetail] = useState(null)
   const [detailError, setDetailError] = useState('')
   const [detailReload, setDetailReload] = useState(0)
   const [notice, setNotice] = useState('')
   const isBurial = type === 'BURIAL'
-  const selectedId = selection?.id
-  const needsDetail = Boolean(selectedId && !selection.account)
 
   useEffect(() => { dialogRef.current.showModal() }, [])
   useEffect(() => { if (selectedId) backRef.current?.focus() }, [selectedId])
@@ -193,25 +191,41 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
     returnPosition.current = null
   }, [selectedId, loading])
   useEffect(() => {
+    if (selectedId) return
     let active = true
+    let fetching = false
     const load = isBurial ? requestMobileBurialIntakes : requestMobileAccounts
-    load(token, { status, page })
-      .then(result => {
+    async function loadList(background = false) {
+      if (fetching) return
+      fetching = true
+      try {
+        const result = await load(token, { status, page })
         if (!active) return
         const lastPage = Math.max(1, result.pagination.totalPages)
         if (page > lastPage) { setPage(lastPage); return }
         setData(result)
+        setError('')
         setLoading(false)
-      })
-      .catch(failure => {
+      } catch (failure) {
         if (!active) return
         if (isSessionExpiredError(failure)) onSessionExpired()
-        else { setError(getAuthErrorMessage(failure)); setLoading(false) }
-      })
-    return () => { active = false }
-  }, [token, isBurial, status, page, reload, onSessionExpired])
+        else if (!background) { setError(getAuthErrorMessage(failure)); setLoading(false) }
+      } finally { fetching = false }
+    }
+    function refreshVisible() {
+      if (document.visibilityState === 'visible') void loadList(true)
+    }
+    void loadList()
+    const timer = window.setInterval(refreshVisible, 10_000)
+    document.addEventListener('visibilitychange', refreshVisible)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshVisible)
+    }
+  }, [token, isBurial, status, page, reload, onSessionExpired, selectedId])
   useEffect(() => {
-    if (!needsDetail) return
+    if (!selectedId) return
     let active = true
     const load = isBurial ? requestMobileIntake : requestMobileAccount
     load(token, selectedId).then(result => { if (active) setDetail(result) }).catch(failure => {
@@ -220,36 +234,43 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       else setDetailError(getAuthErrorMessage(failure))
     })
     return () => { active = false }
-  }, [token, isBurial, selectedId, needsDetail, onSessionExpired, detailReload])
+  }, [token, isBurial, selectedId, onSessionExpired, detailReload])
 
   function refresh() { setError(''); setLoading(true); setReload(value => value + 1) }
   function back() {
     returnPosition.current ??= { id: null, scrollTop: 0 }
-    setSelection(null); setDetail(null); setDetailError('')
+    setSelectedId(null); setDetail(null); setDetailError('')
   }
-  function openRequest(id, account) {
+  function openRequest(id) {
     returnPosition.current = { id, scrollTop: listRef.current?.scrollTop ?? 0 }
-    setSelection({ id, account: isBurial ? null : account })
+    setSelectedId(id)
   }
   function changeFilter(update) { update(); setPage(1); setError(''); setLoading(true); listRef.current?.scrollTo({ top: 0 }) }
-  function reviewed(message) { setNotice(message); back(); refresh(); onChanged?.() }
+  function reviewed(message, updatedStatus) {
+    if (updatedStatus && updatedStatus !== status) {
+      const key = isBurial ? 'intakes' : 'accounts'
+      setData(current => current && { ...current, [key]: current[key].filter(row => (isBurial ? row.intakeId : row.accountId) !== selectedId) })
+    }
+    setNotice(message)
+    back()
+    onChanged?.()
+  }
   function openPath(path) { onClose(); onNavigate(path) }
   const rows = isBurial ? data?.intakes : data?.accounts
-  const selected = selection?.account ?? detail
 
   return <dialog ref={dialogRef} aria-labelledby="mobile-requests-title" onCancel={event => { if (event.target === event.currentTarget) onClose() }} className="m-auto max-h-[calc(100dvh-1rem)] w-[min(54rem,calc(100%-1rem))] flex-col overflow-hidden rounded-xl border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/55 open:flex sm:max-h-[calc(100dvh-3rem)] sm:w-[min(54rem,calc(100%-3rem))]">
     <header className="flex shrink-0 items-start justify-between gap-4 border-b border-line px-4 py-4 sm:px-6">
-      <div className="min-w-0"><h2 id="mobile-requests-title" className="flex items-center gap-2 text-lg font-bold sm:text-xl"><Icon name="mobile" className="size-5 shrink-0 text-brand-blue" />Mobile account requests</h2>{!selection && <p className="mt-1 text-sm text-copy">Review registrations and burial submissions sent from mobile.</p>}</div>
+      <div className="min-w-0"><h2 id="mobile-requests-title" className="flex items-center gap-2 text-lg font-bold sm:text-xl"><Icon name="mobile" className="size-5 shrink-0 text-brand-blue" />Mobile account requests</h2>{!selectedId && <p className="mt-1 text-sm text-copy">Review registrations and burial submissions sent from mobile.</p>}</div>
       <button type="button" aria-label="Close mobile account requests" className="ga-btn-secondary shrink-0 px-3" onClick={onClose}><Icon name="close" className="size-5" /></button>
     </header>
-    {selection ? <>
+    {selectedId ? <>
       <div className="shrink-0 border-b border-line bg-slate-50 px-4 py-2 sm:px-6">
         <button type="button" ref={backRef} className="ga-btn-secondary" onClick={back}><Icon name="arrowLeft" className="size-4" />Back to requests</button>
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain">
-        {detailError ? <div className="p-5"><p role="alert" className="text-sm text-brand-red">{detailError}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => { setDetailError(''); setDetailReload(value => value + 1) }}>Retry request</button></div> : !selected ? <SkeletonRows label="Loading request details" rows={3} /> : isBurial ?
-          <BurialIntakeReview intake={selected} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onReviewed={reviewed} onNavigate={openPath} /> :
-          <LinkReview account={selected} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={reviewed} onOpenRecord={id => openPath('/beneficiaries?beneficiary=' + encodeURIComponent(id))} />}
+        {detailError ? <div className="p-5"><p role="alert" className="text-sm text-brand-red">{detailError}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => { setDetailError(''); setDetailReload(value => value + 1) }}>Retry request</button></div> : !detail ? <SkeletonRows label="Loading request details" rows={3} /> : isBurial ?
+          <BurialIntakeReview intake={detail} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onReviewed={reviewed} onNavigate={openPath} /> :
+          <LinkReview account={detail} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={reviewed} onOpenRecord={id => openPath('/beneficiaries?beneficiary=' + encodeURIComponent(id))} />}
       </div>
     </> : <>
       <div className="flex shrink-0 flex-wrap items-end gap-3 border-b border-line bg-slate-50 px-4 py-3 sm:px-6">
@@ -267,7 +288,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
             const barangay = barangays.find(item => item.barangayId === account.barangayId)?.barangayName ?? 'Service barangay'
             const submittedAt = row.submittedAt ?? account.intakes?.[0]?.submittedAt ?? account.createdAt
             return <li key={id}>
-              <button type="button" data-request-id={id} onClick={() => openRequest(id, account)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-white px-4 py-4 text-left shadow-xs hover:border-brand-blue/40 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5">
+              <button type="button" data-request-id={id} onClick={() => openRequest(id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-white px-4 py-4 text-left shadow-xs hover:border-brand-blue/40 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5">
                 <span className="min-w-0 flex-1">
                   <strong className="block break-words font-semibold">{fullName(account)}</strong>
                   <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-copy">

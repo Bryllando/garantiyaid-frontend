@@ -90,7 +90,7 @@ export function BurialIntakeReview({ intake, isAdmin, token, onSessionExpired, o
     try {
       const result = await reviewMobileBurialIntake(token, intake.intakeId, { decision: action, revision: intake.revision, ...fields })
       if (result.referralId) onNavigate(`/burial-referrals?referral=${encodeURIComponent(result.referralId)}`)
-      onReviewed(action === 'RETURN' ? 'Burial request returned for correction.' : 'Mobile documents added to the burial referral.')
+      onReviewed(action === 'RETURN' ? 'Burial request returned for correction.' : 'Mobile documents added to the burial referral.', action === 'RETURN' ? 'REJECTED' : 'LINKED')
     } catch (failure) {
       if (isSessionExpiredError(failure)) onSessionExpired()
       else setError(getAuthErrorMessage(failure))
