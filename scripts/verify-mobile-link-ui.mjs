@@ -92,6 +92,7 @@ try {
       return respond({ beneficiaries: items, pagination: pagination(items) })
     }
     if (path === `/beneficiaries/${newPersonId}`) return respond({ beneficiary: accounts.find(item => item.accountId === newAccount.accountId).beneficiary })
+    if (path === `/beneficiaries/${newPersonId}/documents`) return respond({ documents: intake.files.map(file => ({ ...file, documentId: file.fileId, reviewStatus: 'SUBMITTED', uploadedByBeneficiaryId: newPersonId })) })
     if (path === '/barangays') return respond({ barangays: [barangay] })
     if (path === '/programs') return respond({ programs: [], pagination: pagination([]) })
     if (path.startsWith('/staff-notifications')) return respond({ notifications: [], unreadCount: 0, pagination: pagination([]) })
@@ -231,6 +232,8 @@ try {
   await expect(registration).not.toBeVisible()
   await expect(outer).not.toBeVisible()
   await expect(page).toHaveURL(new RegExp(`beneficiary=${newPersonId}`))
+  await expect(page.getByText('Synthetic ID.png', { exact: true })).toBeVisible()
+  await expect(page.getByText('Sent from mobile', { exact: true })).toBeVisible()
   assert.equal(mutations, 3)
 
   accounts.push(...Array.from({ length: 12 }, (_, index) => ({ ...account, accountId: `slide-fixture-${index}`, firstName: 'List', lastName: `Fixture ${index + 1}`, status: 'REJECTED', createdAt: submittedAt })))
@@ -275,10 +278,20 @@ try {
   await page.clock.fastForward(10_100)
   await expect(badge).toHaveCount(0)
 
+  accounts.push({ ...account, accountId: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', firstName: 'Waiting', lastName: 'Applicant', awaitingEvidence: true })
+  await page.clock.fastForward(10_100)
+  const waiting = outer.getByRole('button', { name: /Waiting Applicant.*Review request/ })
+  await expect(waiting.getByText('Waiting for mobile documents')).toBeVisible()
+  await waiting.click()
+  await expect(outer.getByRole('heading', { name: 'Waiting for photo ID and selfie' })).toBeVisible()
+  await expect(outer.getByRole('button', { name: 'Register and link beneficiary', exact: true })).toBeDisabled()
+  await outer.getByRole('radio').first().check()
+  await expect(review).toBeDisabled()
+
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
     await expect(trigger).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: requests leave immediately, the open inbox and badge follow reviews in other tabs, and the badge disappears when both request types are clear. Also checked retries, evidence, registration, correction, and scroll restoration. APIs mocked.')
+  console.log('Passed: OTP-only requests wait for evidence, linked mobile documents appear in the beneficiary record, and the inbox and badge remain current. Also checked retries, correction, and scroll restoration. APIs mocked.')
 } finally { await browser?.close(); await vite.close() }

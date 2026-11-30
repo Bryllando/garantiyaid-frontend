@@ -28,7 +28,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const [correctionTargets, setCorrectionTargets] = useState([])
   const intakeId = account.intakes?.[0]?.intakeId
   const currentTarget = selected?.beneficiaryId ?? null
-  const faceReady = !intakeId || intake?.faceCheck?.result === 'MATCHED' && intake.faceCheck.beneficiaryId === currentTarget
+  const faceReady = !account.awaitingEvidence && (!intakeId || intake?.faceCheck?.result === 'MATCHED' && intake.faceCheck.beneficiaryId === currentTarget)
   const selectedIsLinked = selected?.mobileAccount?.status === 'LINKED'
   const exactLinkedMatch = !selected && !loading && !error && results?.beneficiaries.some(person => (
     person.mobileAccount?.status === 'LINKED' && normalizedName(person) === normalizedName(account) && birthDateKey(person) === birthDateKey(account)
@@ -102,6 +102,10 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       <h3 id="mobile-request-review-title" tabIndex={-1} className="text-xl font-bold text-ink focus-visible:outline-brand-blue">{fullName(account)}</h3>
       <p className="mt-1 text-sm text-copy">Birth date: <strong>{date(account.birthDate)}</strong></p>
     </div>
+    {account.awaitingEvidence && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-ink">
+      <h4 className="font-semibold">Waiting for photo ID and selfie</h4>
+      <p className="mt-1">The beneficiary can open My requests in the mobile app, complete their registration, and tap Submit request. Reopen this request after they send it.</p>
+    </div>}
     {intake ? <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} /> : intakeId && !intakeError && <SkeletonRows label="Loading submitted evidence" rows={2} />}
     {intakeError && <div className="rounded-lg bg-danger-soft p-3 text-sm text-brand-red"><p role="alert">{intakeError}</p>{!intake && <button type="button" className="ga-btn-secondary mt-3" onClick={() => { setIntakeError(''); setIntakeReload(value => value + 1) }}>Retry evidence</button>}</div>}
     {account.status !== 'PENDING' ? <div className="mt-5 rounded-lg border border-line p-4">
@@ -296,6 +300,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium">{isBurial ? 'Burial' : 'Registration'}</span>
                     <span>{barangay}</span>
                     {submittedAt && <time dateTime={submittedAt} className="text-muted-copy">{submissionDate.format(new Date(submittedAt))}</time>}
+                    {!isBurial && account.awaitingEvidence && <span className="text-amber-800">Waiting for mobile documents</span>}
                   </span>
                 </span>
                 <span className="inline-flex items-center gap-1 text-sm font-semibold text-brand-blue">Review request<Icon name="chevronRight" className="size-4 shrink-0" /></span>
