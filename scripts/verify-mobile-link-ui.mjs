@@ -12,6 +12,7 @@ const person = { beneficiaryId: '22222222-2222-4222-8222-222222222222', firstNam
 const account = { accountId: '33333333-3333-4333-8333-333333333333', firstName: 'Maria', lastName: 'Santos', birthDate: '1990-01-12', barangayId: barangay.barangayId, status: 'PENDING', revision: 1 }
 const newAccount = { ...account, accountId: '77777777-7777-4777-8777-777777777777', firstName: 'Ana', lastName: 'Salvador' }
 const newPersonId = '88888888-8888-4888-8888-888888888888'
+const linkedMatchId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
 const submittedAt = '2026-11-29T18:00:00.000Z'
 const intake = { intakeId: newAccount.accountId, kind: 'REGISTRATION', status: 'SUBMITTED', revision: 1, details: { ...newAccount, address: '20 Fixture Street', sex: 'FEMALE' },
   files: [{ fileId: '99999999-9999-4999-8999-999999999999', documentType: 'VALID_ID', originalFileName: 'Synthetic ID.png', mimeType: 'image/png', isPhotoId: true }], faceCheck: { result: 'NOT_CHECKED' } }
@@ -40,8 +41,13 @@ try {
       return respond({ intake })
     }
     if (path.endsWith('/face-check')) {
-      assert.equal(route.request().postDataJSON().revision, 1)
-      return respond({ revision: 2, result: 'MATCHED', source: 'PHOTO_ID', beneficiaryId: null })
+      const body = route.request().postDataJSON()
+      if (body.beneficiaryId) {
+        assert.deepEqual(body, { beneficiaryId: linkedMatchId, revision: 1 })
+        return respond({ revision: 2, result: 'MATCHED', source: 'EXISTING_FACE', beneficiaryId: linkedMatchId })
+      }
+      assert.equal(body.revision, 2)
+      return respond({ revision: 3, result: 'MATCHED', source: 'PHOTO_ID', beneficiaryId: null })
     }
     if (path.includes('/intakes/') && path.includes('/documents/')) return route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a6XcAAAAASUVORK5CYII=', 'base64') })
     if (path === '/mobile-account-requests') {
@@ -63,7 +69,7 @@ try {
         assert.equal(body.beneficiary.firstName, newAccount.firstName)
         assert.equal(body.beneficiary.birthDate, newAccount.birthDate)
         assert.equal(body.beneficiary.address, '20 Fixture Street')
-        assert.equal(body.intakeRevision, 2)
+        assert.equal(body.intakeRevision, 3)
         Object.assign(saved, { status: 'LINKED', beneficiaryId: newPersonId, beneficiary: { ...body.beneficiary, beneficiaryId: newPersonId }, revision: 2 })
         return respond({ account: saved })
       }
@@ -76,7 +82,9 @@ try {
       return respond({ account: accounts.find(item => item.accountId === newAccount.accountId) })
     }
     if (path === '/beneficiaries') {
-      const items = url.searchParams.get('search') === newAccount.lastName ? [] : [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }]
+      const search = url.searchParams.get('search')
+      const linkedMatch = { ...person, firstName: newAccount.firstName, lastName: newAccount.lastName, beneficiaryId: linkedMatchId, mobileAccount: { status: 'LINKED' } }
+      const items = search === newAccount.lastName ? [] : search === 'Linked fixture' ? [linkedMatch] : [person, { ...person, beneficiaryId: '55555555-5555-4555-8555-555555555555', firstName: 'Marta', mobileAccount: { status: 'LINKED' } }]
       return respond({ beneficiaries: items, pagination: pagination(items) })
     }
     if (path === `/beneficiaries/${newPersonId}`) return respond({ beneficiary: accounts.find(item => item.accountId === newAccount.accountId).beneficiary })
@@ -101,8 +109,10 @@ try {
   await expect(outer.getByText('Choose a request to compare', { exact: false })).toHaveCount(0)
   await page.screenshot({ path: `${artifacts}/inbox-1440.png`, fullPage: true })
   await initialRow.click()
-  await expect(outer.getByRole('radio').last()).toBeDisabled()
   const review = outer.getByRole('button', { name: 'Review account link', exact: true })
+  await expect(review).toHaveCount(0)
+  await outer.getByRole('radio').last().check()
+  await expect(outer.getByText('The name differs from the mobile request.', { exact: false })).toBeVisible()
   await expect(review).toHaveCount(0)
   await outer.getByRole('radio').first().check()
   await page.screenshot({ path: `${artifacts}/comparison-1440.png`, fullPage: true })
@@ -164,9 +174,23 @@ try {
   await page.keyboard.press('Escape')
   await expect(preview).not.toBeVisible()
   await expect(outer).toBeVisible()
+  const matchSearch = outer.getByLabel('Find an existing beneficiary in this barangay')
+  await matchSearch.fill('Linked fixture')
+  await outer.getByRole('button', { name: 'Search records' }).click()
+  await expect(outer.getByText('A record with the same name and birth date already has a mobile account.', { exact: false })).toBeVisible()
+  await expect(outer.getByRole('button', { name: 'Register and link beneficiary', exact: true })).toHaveCount(0)
+  await outer.getByRole('radio').check()
+  await outer.getByRole('button', { name: 'Check face for selected record' }).click()
+  await expect(outer.getByText('Selfie matched the selected record’s face reference.')).toBeVisible()
+  await expect(review).toHaveCount(0)
+  await outer.getByRole('button', { name: 'Refer to account recovery' }).click()
+  await page.getByRole('dialog', { name: 'Refer this person for assisted recovery?' }).getByRole('button', { name: 'Cancel' }).click()
+  await matchSearch.fill(newAccount.lastName)
+  await outer.getByRole('button', { name: 'Search records' }).click()
+  await expect(outer.getByText('No records found.', { exact: false })).toBeVisible()
   await expect(outer.getByRole('button', { name: 'Register and link beneficiary', exact: true })).toBeDisabled()
   await outer.getByRole('button', { name: 'Check face against photo ID' }).click()
-  await expect(outer.getByText('Face check passed for this action')).toBeVisible()
+  await expect(outer.getByText('Selfie matched the submitted photo ID.')).toBeVisible()
   await outer.getByRole('button', { name: 'Register and link beneficiary', exact: true }).click()
   const registration = page.locator('dialog').filter({ has: page.locator('#beneficiary-form-title') })
   await expect(registration.getByLabel('First name')).toHaveValue(newAccount.firstName)

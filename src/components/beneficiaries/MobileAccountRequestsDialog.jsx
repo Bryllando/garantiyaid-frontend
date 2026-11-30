@@ -8,6 +8,8 @@ import { BurialIntakeReview, IntakeCorrectionTargets, IntakeEvidence } from './M
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
 const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 const submissionDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
+const normalizedName = person => fullName(person).trim().toLowerCase().replace(/\s+/g, ' ')
+const birthDateKey = person => person.birthDate.slice(0, 10)
 
 function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister }) {
   const [search, setSearch] = useState(account.lastName)
@@ -27,6 +29,12 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const intakeId = account.intakes?.[0]?.intakeId
   const currentTarget = selected?.beneficiaryId ?? null
   const faceReady = !intakeId || intake?.faceCheck?.result === 'MATCHED' && intake.faceCheck.beneficiaryId === currentTarget
+  const selectedIsLinked = selected?.mobileAccount?.status === 'LINKED'
+  const exactLinkedMatch = !selected && !loading && !error && results?.beneficiaries.some(person => (
+    person.mobileAccount?.status === 'LINKED' && normalizedName(person) === normalizedName(account) && birthDateKey(person) === birthDateKey(account)
+  ))
+  const nameDiffers = selected && normalizedName(selected) !== normalizedName(account)
+  const birthDateDiffers = selected && birthDateKey(selected) !== birthDateKey(account)
 
   useEffect(() => {
     if (!intakeId) return
@@ -115,7 +123,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
         <ul className="mt-3 divide-y divide-line rounded-lg border border-line">
           {results.beneficiaries.map(person => <li key={person.beneficiaryId} className="p-3">
             <label className={`flex cursor-pointer items-start gap-3 rounded-md p-2 ${selected?.beneficiaryId === person.beneficiaryId ? 'bg-info-soft' : 'hover:bg-slate-50'}`}>
-              <input type="radio" name="mobile-beneficiary-match" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={selected?.beneficiaryId === person.beneficiaryId} disabled={person.status !== 'ACTIVE' || person.mobileAccount?.status === 'LINKED'} onChange={() => setSelected(person)} />
+              <input type="radio" name="mobile-beneficiary-match" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={selected?.beneficiaryId === person.beneficiaryId} disabled={person.status !== 'ACTIVE' || checkingFace} onChange={() => setSelected(person)} />
               <span className="min-w-0 text-sm"><strong className="block break-words">{fullName(person)}</strong><span className="mt-1 block text-copy">{date(person.birthDate)} · {person.barangay?.barangayName}</span><span className="mt-1 block break-words text-muted-copy">{person.address}</span>{person.status !== 'ACTIVE' && <span className="mt-1 block font-medium capitalize text-muted-copy">{person.status.toLowerCase()} record</span>}{person.mobileAccount?.status === 'LINKED' && <span className="mt-1 block font-medium text-muted-copy">Already linked to a mobile account</span>}</span>
             </label>
             {person.mobileAccount?.status === 'LINKED' && <button className="ga-btn-secondary mt-2" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setDecision({ type: 'RECOVERY', person }) }}>Refer to account recovery</button>}
@@ -124,12 +132,19 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
         </ul>
         {results.pagination.totalPages > 1 && <div className="mt-3 flex items-center justify-between gap-2 text-xs"><span>Page {results.pagination.page} of {results.pagination.totalPages}</span><div className="flex gap-2">{[-1, 1].map(direction => <button type="button" className="ga-btn-secondary" key={direction} disabled={direction < 0 ? filters.page <= 1 : filters.page >= results.pagination.totalPages} onClick={() => { setLoading(true); setSelected(null); setFilters(current => ({ ...current, page: current.page + direction })) }}>{direction < 0 ? 'Previous' : 'Next'}</button>)}</div></div>}
       </>}
-      {intake && <div className="mt-4 flex flex-wrap items-center gap-2"><button type="button" className="ga-btn-secondary" disabled={checkingFace || loading || !results} onClick={checkFace}>{checkingFace ? 'Checking face…' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>{faceReady && <span role="status" className="text-sm font-semibold text-brand-green">Face check passed for this action</span>}</div>}
+      {(nameDiffers || birthDateDiffers) && <p className="mt-4 rounded-lg border border-line bg-slate-50 p-3 text-sm text-copy">
+        {nameDiffers && birthDateDiffers ? 'The name and birth date differ from the mobile request.' : nameDiffers ? 'The name differs from the mobile request.' : 'The birth date differs from the mobile request.'} Check the official evidence or request a correction.
+      </p>}
+      {(selectedIsLinked || exactLinkedMatch) && <p className="mt-4 text-sm text-copy">{selectedIsLinked ? 'This record belongs to an existing mobile account. Use account recovery if the applicant needs access.' : 'A record with the same name and birth date already has a mobile account. Select the record to compare face evidence, or use account recovery.'}</p>}
+      {intake && !exactLinkedMatch && <div className="mt-4 flex flex-wrap items-center gap-2">
+        <button type="button" className="ga-btn-secondary" disabled={checkingFace || loading || !results || Boolean(error)} onClick={checkFace}>{checkingFace ? 'Checking face…' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>
+        {faceReady && <span role="status" className="text-sm font-semibold text-brand-green">{intake.faceCheck.source === 'EXISTING_FACE' ? 'Selfie matched the selected record’s face reference.' : 'Selfie matched the submitted photo ID.'}</span>}
+      </div>}
       </section>
       <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
         <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets([]); setDecision({ type: 'REJECT' }) }}>Request correction</button>
-        {selected ? <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>
-          : <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || !results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
+        {selected && !selectedIsLinked && <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>}
+        {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || !results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
       </div>
     </>}
     <ConfirmationDialog open={Boolean(decision)} onCancel={() => setDecision(null)} onConfirm={confirm} error={decisionError}
