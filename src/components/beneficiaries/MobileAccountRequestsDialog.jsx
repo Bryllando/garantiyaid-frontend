@@ -258,10 +258,10 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
         <button type="button" className="ga-btn-secondary sm:ml-auto" onClick={refresh} disabled={loading}><Icon name="reset" className="size-4" />Refresh</button>
       </div>
       <div ref={listRef} className="min-h-0 overflow-y-auto overscroll-contain">
-        {notice && <p role="status" className="border-b border-line bg-emerald-50 px-4 py-3 text-sm text-emerald-800 sm:px-6">{notice}</p>}
+        {notice && <p role="status" className="mx-4 mt-4 flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800 sm:mx-6"><Icon name="check" className="mt-0.5 size-5 shrink-0" /><span>{notice}</span></p>}
         {loading ? <SkeletonRows label="Loading account requests" /> : error ? <div role="alert" className="p-5"><p className="text-sm text-brand-red">{error}</p><button type="button" className="ga-btn-secondary mt-3" onClick={refresh}>Try again</button></div> : rows && <>
           {data.mobileAuthenticationConfigured === false && <p className="border-b border-line px-4 py-3 text-sm text-copy sm:px-6">Mobile integration is not connected yet.</p>}
-          {rows.length === 0 ? <div className="px-4 py-9 text-center sm:px-6"><Icon name="mobile" className="mx-auto size-7 text-muted-copy" /><h3 className="mt-3 font-semibold">{status === 'PENDING' ? 'No requests waiting for review' : 'No requests in this status'}</h3></div> : <ul className="space-y-3 bg-slate-50/70 p-4 sm:px-6 sm:py-5" aria-label="Submitted requests">{rows.map(row => {
+          {rows.length === 0 ? <div className="flex flex-col items-center gap-3 px-4 py-8 text-center sm:px-6"><Icon name="mobile" className="size-7 text-muted-copy" /><h3 className="text-center font-semibold">{status === 'PENDING' ? 'No requests waiting for review' : 'No requests in this status'}</h3></div> : <ul className="space-y-3 bg-slate-50/70 p-4 sm:px-6 sm:py-5" aria-label="Submitted requests">{rows.map(row => {
             const account = isBurial ? row.account : row
             const id = isBurial ? row.intakeId : account.accountId
             const barangay = barangays.find(item => item.barangayId === account.barangayId)?.barangayName ?? 'Service barangay'

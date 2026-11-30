@@ -5,7 +5,7 @@ import { createServer } from 'vite'
 import { jsPDF } from 'jspdf'
 
 // Real forms, fixture APIs only: no documents or beneficiary records reach a backend.
-const output = '../output/beneficiary-documents'
+const output = process.env.BENEFICIARY_DOCUMENTS_TEST_ARTIFACTS ?? '../output/beneficiary-documents'
 await mkdir(output, { recursive: true })
 const vite = await createServer({ cacheDir: '../tmp/barangay-documents-vite', server: { host: '127.0.0.1', port: 0 } })
 await vite.listen()
@@ -53,6 +53,7 @@ try {
     if (path === '/health') data = { timestamp: new Date().toISOString() }
     else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination }
     else if (path === '/staff-notifications/unread-count') data = { unreadCount: 0 }
+    else if (path === '/mobile-account-requests/summary') data = { pendingCount: 0 }
     else if (path === '/barangays') data = { barangays: [barangay] }
     else if (path === '/programs') data = { programs, pagination }
     else if (path === '/enrollments') data = { enrollments: [], pagination }
@@ -119,6 +120,9 @@ try {
   await upload.locator('xpath=ancestor::form').dispatchEvent('submit')
   finishUpload()
   await expect(page.getByText('new-document.pdf', { exact: true })).toBeVisible()
+  const uploadSuccess = page.getByRole('status').filter({ hasText: 'Awaiting DSWD document review.' })
+  await expect(uploadSuccess).toBeVisible()
+  await uploadSuccess.screenshot({ path: `${output}/upload-success.png`, animations: 'disabled' })
   assert.equal(writes, 1, 'Repeated submission while saving must be ignored')
   await expect(upload).toHaveValue('')
   await expect(page.getByText(/Unable to connect to GarantiyAid/)).toHaveCount(0)
@@ -265,6 +269,12 @@ try {
     await page.screenshot({ path: `${output}/preview-${extension}-320.png`, animations: 'disabled', style: '[data-sonner-toaster] { visibility: hidden !important; }' })
     await preview.getByRole('button', { name: 'Close document preview' }).click()
   }
+  documents[0].uploadedByBeneficiaryId = beneficiary.beneficiaryId
+  await page.reload()
+  await expect(card('corrected-id.pdf')).toContainText('Sent from mobile')
+  await expect(uploadForm).toBeHidden()
+  await page.getByText('Add a supporting document', { exact: true }).click()
+  await expect(uploadForm).toBeVisible()
   assert.deepEqual(errors, [])
   assert.deepEqual(unhandled, [])
   console.log('PASS: inline file validation, upload/replacement, repeat-submit protection and failed-upload retention/retry.')

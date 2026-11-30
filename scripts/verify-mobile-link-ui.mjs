@@ -132,6 +132,8 @@ try {
   await confirm.getByRole('checkbox').check(); await confirm.getByLabel('Evidence checked and account ownership confirmed').fill('Verified official ID and mobile account ownership.')
   await confirm.getByRole('button', { name: 'Confirm account link' }).evaluate(button => { button.click(); button.click() })
   await expect(outer.getByRole('status').filter({ hasText: 'Mobile account linked' })).toBeVisible()
+  await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible()
+  await outer.screenshot({ path: `${artifacts}/success-empty-inbox.png`, animations: 'disabled' })
   assert.equal(mutations, 1)
   await outer.getByLabel('Request status').selectOption('LINKED')
   await outer.getByRole('button', { name: /Maria Santos.*Review request/ }).click()

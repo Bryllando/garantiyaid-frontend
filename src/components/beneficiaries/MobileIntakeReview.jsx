@@ -16,6 +16,7 @@ const correctionItems = intake => [
   ...Object.entries(detailNames).filter(([key]) => Object.hasOwn(intake.details, key)),
   ...intake.files.map(file => [file.fileId, file.originalFileName]),
   ...(intake.kind === 'REGISTRATION' ? [['selfie', 'Live selfie']] : []),
+  ...(intake.details.program ? [['program', 'Requested program']] : []),
 ]
 
 export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showDetails = true }) {
@@ -40,6 +41,11 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showD
       <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
         {Object.entries(detailNames).filter(([key]) => intake.details[key]).map(([key, label]) => <div key={key} className="min-w-0"><dt className="text-xs font-semibold text-muted-copy">{label}</dt><dd className="mt-1 break-words text-sm text-ink">{['birthDate', 'deathDate'].includes(key) ? intake.details[key].slice(0, 10) : intake.details[key]}</dd></div>)}
       </dl>
+      {intake.details.program && <div className="mt-4 border-t border-line pt-3 text-sm">
+        <p className="text-xs font-semibold text-muted-copy">Requested program</p>
+        <p className="mt-1 break-words font-semibold text-ink">{intake.details.program.programName}</p>
+        {intake.details.program.application?.message && <p className="mt-1 text-copy">{intake.details.program.application.message}</p>}
+      </div>}
     </section>}
     <section className="overflow-hidden rounded-xl border border-line">
       <h4 className="border-b border-line bg-slate-50 px-4 py-3 font-semibold text-ink sm:px-5">Documents</h4>
