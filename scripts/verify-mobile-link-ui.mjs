@@ -25,6 +25,7 @@ root.render(React.createElement(Page,{session:{user,accessToken:'fixture'},onLog
 const vite = await createServer({ root, cacheDir: `${root}/node_modules/.vite-mobile-link`, logLevel: 'error', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://mobile-link.example.test/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false }, plugins: [{ name: 'mobile-link-fixture', configureServer(server) { server.middlewares.use(async (req, res, next) => { if (!req.url.startsWith('/__mobile-link')) return next(); res.setHeader('Content-Type', 'text/html'); res.end(await server.transformIndexHtml(req.url, fixture)) }) } }] })
 let browser, listFailures = 1, detailFailures = 1, evidenceFailures = 1, conflict = true, configured = true, mutations = 0
 let accounts = [{ ...account, createdAt: submittedAt }]
+let pendingBurials = 0
 let pendingListGate
 const errors = []
 const pagination = items => ({ page: 1, pageSize: 20, total: items.length, totalPages: items.length ? 1 : 0 })
@@ -36,7 +37,7 @@ try {
   await context.route('https://mobile-link.example.test/api/v1/**', async route => {
     const url = new URL(route.request().url()), path = url.pathname.replace('/api/v1', '')
     const respond = (data, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(status === 200 ? { success: true, data } : { success: false, error: { code: 'FIXTURE_ERROR', message: data } }) })
-    if (path === '/mobile-account-requests/summary') return respond({ pendingCount: accounts.filter(item => item.status === 'PENDING').length })
+    if (path === '/mobile-account-requests/summary') return respond({ pendingCount: accounts.filter(item => item.status === 'PENDING').length + pendingBurials })
     if (path === `/mobile-account-requests/intakes/${intake.intakeId}`) {
       if (evidenceFailures-- > 0) return respond('Could not load the submitted evidence.', 503)
       return respond({ intake })
@@ -99,6 +100,7 @@ try {
   const page = await context.newPage(); page.on('pageerror', error => errors.push(error.message))
   await page.goto(`${origin}/__mobile-link`)
   const trigger = page.getByRole('button', { name: /^Mobile account requests/ })
+  const badge = page.locator('button').filter({ hasText: /^Mobile account requests/ }).locator('.bg-brand-red')
   await expect(trigger).toHaveAccessibleName('Mobile account requests, 1 awaiting review')
   await trigger.click()
   const outer = page.getByRole('dialog', { name: 'Mobile account requests', exact: true })
@@ -140,6 +142,7 @@ try {
     await expect(outer.getByRole('status').filter({ hasText: 'Mobile account linked' })).toBeVisible()
     await expect(initialRow).toHaveCount(0)
     await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible({ timeout: 2000 })
+    await expect(badge).toHaveCount(0)
   } finally {
     resumePendingList()
     pendingListGate = undefined
@@ -249,14 +252,17 @@ try {
   const reviewedElsewhere = { ...account, accountId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', firstName: 'Other', lastName: 'Reviewer' }
   const staleRow = { ...account, accountId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', firstName: 'Stale', lastName: 'Request' }
   accounts.push(reviewedElsewhere, staleRow)
+  pendingBurials = 1
   await page.clock.install()
   await page.goto(`${origin}/__mobile-link`)
+  await expect(badge).toHaveText('3')
   await trigger.click()
   const externalRow = outer.getByRole('button', { name: /Other Reviewer.*Review request/ })
   await expect(externalRow).toBeVisible()
   Object.assign(reviewedElsewhere, { status: 'LINKED', beneficiaryId: person.beneficiaryId, beneficiary: person, revision: 2 })
   await page.clock.fastForward(10_100)
   await expect(externalRow).toHaveCount(0)
+  await expect(badge).toHaveText('2')
 
   Object.assign(staleRow, { status: 'LINKED', beneficiaryId: person.beneficiaryId, beneficiary: person, revision: 2 })
   await outer.getByRole('button', { name: /Stale Request.*Review request/ }).click()
@@ -264,11 +270,15 @@ try {
   await expect(review).toHaveCount(0)
   await outer.getByRole('button', { name: 'Back to requests' }).click()
   await expect(outer.getByRole('heading', { name: 'No requests waiting for review' })).toBeVisible()
+  await expect(badge).toHaveText('1')
+  pendingBurials = 0
+  await page.clock.fastForward(10_100)
+  await expect(badge).toHaveCount(0)
 
   for (const role of ['BARANGAY_FACILITATOR', 'DSWD_STAFF']) {
     await page.goto(`${origin}/__mobile-link?role=${role}`)
     await expect(trigger).toHaveCount(role === 'DSWD_STAFF' ? 0 : 1)
   }
   assert.deepEqual(errors, [])
-  console.log('Passed: completed requests leave the inbox before reload, open inbox follows other reviews, and stale rows open current details. Also checked badge, retries, evidence, registration, correction, and scroll restoration. APIs mocked.')
+  console.log('Passed: requests leave immediately, the open inbox and badge follow reviews in other tabs, and the badge disappears when both request types are clear. Also checked retries, evidence, registration, correction, and scroll restoration. APIs mocked.')
 } finally { await browser?.close(); await vite.close() }

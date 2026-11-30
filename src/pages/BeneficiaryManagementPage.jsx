@@ -1,6 +1,6 @@
 import { enrollmentLocation, readEnrollmentLocation } from '../utils/enrollmentLocation.js'
 import { philippineDate } from '../utils/philippineDate.js'
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
 import BeneficiaryImportDialog from '../components/beneficiaries/BeneficiaryImportDialog.jsx'
@@ -202,6 +202,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const [mobileRequestsOpen, setMobileRequestsOpen] = useState(false)
   const [mobileRequestCount, setMobileRequestCount] = useState(0)
   const [mobileCountRefresh, setMobileCountRefresh] = useState(0)
+  const refreshMobileRequestCount = useCallback(() => setMobileCountRefresh(value => value + 1), [])
   const requestQuery = new URLSearchParams(window.location.search)
   const mobileRequestId = requestQuery.get('mobileRequest')
   const mobileRequestType = requestQuery.get('requestType')
@@ -261,7 +262,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
     url.searchParams.delete('mobileRequest')
     url.searchParams.delete('requestType')
     window.history.replaceState({}, '', url)
-    setMobileCountRefresh(value => value + 1)
+    refreshMobileRequestCount()
   }
 
   useEffect(() => {
@@ -580,7 +581,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
         </div>
       )}
 
-      {canManage && (mobileRequestsOpen || mobileRequestId) && <MobileAccountRequestsDialog key={`mobile-requests:${mobileRequestId ?? 'inbox'}`} initialRequestId={mobileRequestId} initialRequestType={mobileRequestType} isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={(mobileRequest, intake) => setFormState({ mobileRequest, intake })} onChanged={() => setMobileCountRefresh(value => value + 1)} onClose={() => { closeMobileRequests(); setReload(value => value + 1) }} />}
+      {canManage && (mobileRequestsOpen || mobileRequestId) && <MobileAccountRequestsDialog key={`mobile-requests:${mobileRequestId ?? 'inbox'}`} initialRequestId={mobileRequestId} initialRequestType={mobileRequestType} isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={(mobileRequest, intake) => setFormState({ mobileRequest, intake })} onRefreshCount={refreshMobileRequestCount} onClose={() => { closeMobileRequests(); setReload(value => value + 1) }} />}
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
       {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} intake={formState.intake} token={session.accessToken} isAdmin={session.user.role === 'SYSTEM_ADMIN'} onSessionExpired={onSessionExpired} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
       {reviewDialog && <ConfirmationDialog open error={reviewError} title={reviewDialog.decision === 'ACCEPTED' ? 'Accept this document?' : 'Reject this document?'} description={reviewDialog.decision === 'ACCEPTED' ? 'The document will count toward the program requirements for this beneficiary.' : 'The facilitator will see your reason and must upload a corrected replacement.'} actionLabel={reviewDialog.decision === 'ACCEPTED' ? 'Accept document' : 'Reject document'} destructive={reviewDialog.decision === 'REJECTED'} reasonLabel={reviewDialog.decision === 'REJECTED' ? 'Correction reason' : undefined} onCancel={() => setReviewDialog(null)} onConfirm={reviewDocument} />}

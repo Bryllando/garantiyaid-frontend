@@ -159,7 +159,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   </section>
 }
 
-export default function MobileAccountRequestsDialog({ isAdmin, token, barangays, initialRequestId, initialRequestType, onClose, onNavigate, onSessionExpired, onRegister, onChanged }) {
+export default function MobileAccountRequestsDialog({ isAdmin, token, barangays, initialRequestId, initialRequestType, onClose, onNavigate, onSessionExpired, onRegister, onRefreshCount }) {
   const dialogRef = useRef(null)
   const backRef = useRef(null)
   const statusRef = useRef(null)
@@ -206,6 +206,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
         setData(result)
         setError('')
         setLoading(false)
+        onRefreshCount?.()
       } catch (failure) {
         if (!active) return
         if (isSessionExpiredError(failure)) onSessionExpired()
@@ -223,7 +224,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refreshVisible)
     }
-  }, [token, isBurial, status, page, reload, onSessionExpired, selectedId])
+  }, [token, isBurial, status, page, reload, onSessionExpired, selectedId, onRefreshCount])
   useEffect(() => {
     if (!selectedId) return
     let active = true
@@ -253,7 +254,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
     }
     setNotice(message)
     back()
-    onChanged?.()
+    onRefreshCount?.()
   }
   function openPath(path) { onClose(); onNavigate(path) }
   const rows = isBurial ? data?.intakes : data?.accounts
