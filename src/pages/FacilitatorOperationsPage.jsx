@@ -631,7 +631,7 @@ function FacilitatorOperationsPage({ view, session, onLogout, onNavigate, onSess
                 onNavigate(href)
               }}>View claim</a>
             }} /></div>}
-            {selectedDistribution?.status === 'DRAFT' && <div className="mt-6"><AiScheduleDraft key={selectedId} accessToken={session.accessToken} distributionId={selectedId} remainingCount={queue?.summary?.schedulableAllocationCount} disabled={isScheduleBusy || isLoadingQueue || Boolean(scheduleAction) || Boolean(reschedule)} onBusyChange={setIsScheduleBusy} onSessionExpired={onSessionExpired} onSaved={result => { if (result) setScheduleNotice(`${result.generatedScheduleCount} appointments saved from the reviewed AI draft. The event is still a draft.`); refreshQueueRecords() }} /></div>}
+            {selectedDistribution?.status === 'DRAFT' && <div className="mt-6"><AiScheduleDraft key={selectedId} accessToken={session.accessToken} distributionId={selectedId} remainingCount={queue?.summary?.schedulableAllocationCount} disabled={isScheduleBusy || isLoadingQueue || Boolean(scheduleAction) || Boolean(reschedule)} onBusyChange={setIsScheduleBusy} onSessionExpired={onSessionExpired} onSaved={result => { if (result) setScheduleNotice(`${result.generatedScheduleCount} appointments saved from the reviewed draft. The event is still a draft.`); refreshQueueRecords() }} /></div>}
             <QueueView
               queue={currentQueue}
               role={session.user.role}
@@ -956,10 +956,10 @@ function QrCameraDialog({ onClose, onDetected }) {
       </div>
       <div className="p-5 sm:p-6">
         <CameraDeviceSelect id="qr-camera-device" devices={devices} deviceId={deviceId} activeLabel={activeLabel} onChange={setDeviceId} />
-        <div className="relative aspect-[4/3] max-h-[50dvh] min-h-48 overflow-hidden rounded-lg bg-slate-950">
+        <div className="relative mx-auto aspect-[4/3] min-h-48 w-full max-w-[66.67dvh] overflow-hidden rounded-lg bg-slate-950">
           <video ref={videoRef} autoPlay muted playsInline aria-label="Live camera preview for QR scanning" className={`h-full w-full object-contain ${state === 'scanning' ? 'block' : 'hidden'}`} />
           {state !== 'scanning' && <div className="absolute inset-0 grid place-items-center px-6 text-center text-white"><div><Icon name="camera" className="mx-auto size-8 text-slate-300" /><p className="mt-3 font-semibold">{state === 'starting' ? 'Starting camera…' : state === 'idle' ? 'Camera stopped' : 'Camera unavailable'}</p><p className="mt-2 text-sm text-slate-300">{state === 'starting' ? 'Allow camera access if your browser asks.' : state === 'idle' ? 'Start the camera when the QR card is ready.' : 'Check the message below to continue.'}</p></div></div>}
-          {state === 'scanning' && <><div aria-hidden="true" className="pointer-events-none absolute inset-[16%] border-2 border-white/90" /><span className="absolute left-3 top-3 rounded-md bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-white">Scanning for QR</span></>}
+          {state === 'scanning' && <><div aria-hidden="true" className="pointer-events-none absolute left-1/2 top-1/2 aspect-square h-2/3 -translate-x-1/2 -translate-y-1/2 border-2 border-white/90" /><span className="absolute left-3 top-3 rounded-md bg-slate-950/85 px-3 py-1.5 text-xs font-semibold text-white">Scanning for QR</span></>}
         </div>
         <p role="status" aria-live="polite" className="mt-3 min-h-6 text-sm text-copy">{state === 'scanning' ? 'Camera ready. Keep the full QR visible and avoid glare.' : state === 'starting' ? 'Waiting for the camera. No credential has been read.' : state === 'idle' ? 'Scanning is paused. No check-in has been recorded.' : 'Scanning stopped. No check-in has been recorded.'}</p>
         {error && <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-danger-soft p-4"><p className="font-bold text-brand-red">Camera scan unavailable</p><p className="mt-1 text-sm leading-6 text-copy">{error}</p></div>}

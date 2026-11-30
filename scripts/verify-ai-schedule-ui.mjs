@@ -5,7 +5,7 @@ import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 
 // All endpoints, including AI inference and saving, use synthetic fixtures.
-const output = resolve('../output/ai-schedule')
+const output = resolve(process.env.AI_SCHEDULE_TEST_ARTIFACTS ?? '../output/ai-schedule')
 await mkdir(output, { recursive: true })
 const vite = await createServer({ logLevel: 'error', cacheDir: 'node_modules/.vite-ai-schedule', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false } })
 const errors = []
@@ -36,8 +36,9 @@ try {
       if (path.endsWith('/schedules/ai-draft')) {
         previews++
         assert.equal(saves.length, 0, 'Preview cannot save appointments')
-        if (previews === 1) return route.fulfill({ status: 503, json: { error: { code: 'AI_SCHEDULER_UNAVAILABLE', message: 'AI provider temporarily unavailable. No appointments were saved.' } } })
-        return respond({ draftId: 'draft-1', expiresAt: new Date(Date.now() + 900_000).toISOString(), summary: 'Distribute one appointment into each eligible slot to balance occupancy.', model: 'synthetic-model', allocations, slots, assignments: allocations.map((allocation, index) => ({ allocationId: allocation.allocationId, slotId: slots[index].slotId })) })
+        if (previews === 1) return route.abort('connectionfailed')
+        const source = role === 'SYSTEM_ADMIN' ? 'AVAILABLE_SLOTS' : 'AI'
+        return respond({ draftId: 'draft-1', expiresAt: new Date(Date.now() + 900_000).toISOString(), summary: 'Distribute one appointment into each eligible slot to balance occupancy.', source, allocations, slots, assignments: allocations.map((allocation, index) => ({ allocationId: allocation.allocationId, slotId: slots[index].slotId })) })
       }
       if (path.endsWith('/schedules/ai-confirm')) {
         saves.push({ body: request.postDataJSON(), key: request.headers()['idempotency-key'] })
@@ -70,11 +71,12 @@ try {
     await page.goto(`${origin}${path}`)
     await page.getByRole('button', { name: 'Generate AI draft', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Review AI schedule draft' })
-    await expect(dialog.getByRole('alert')).toContainText('AI provider temporarily unavailable')
+    await expect(dialog.getByRole('alert')).toContainText('The schedule draft request was interrupted.')
     await expect(dialog.getByRole('button', { name: 'Confirm and save draft schedule', exact: true })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Try AI again' }).click()
     const save = dialog.getByRole('button', { name: 'Confirm and save draft schedule', exact: true })
     await expect(save).toBeDisabled()
+    await expect(dialog.getByRole('heading', { name: role === 'SYSTEM_ADMIN' ? 'Draft from available slots' : 'AI suggestion', exact: true })).toBeVisible()
     await expect(dialog.getByText('Distribute one appointment into each eligible slot to balance occupancy.')).toBeVisible()
     const consent = dialog.getByRole('checkbox')
     await consent.check()
@@ -95,7 +97,7 @@ try {
     await expect(dialog.getByLabel('Time slot for Demo Beneficiary 1', { exact: true })).toBeDisabled()
     await dialog.getByRole('button', { name: 'Retry same save', exact: true }).click()
     await expect(dialog).not.toBeVisible()
-    await expect(page.getByRole('main').getByText('2 appointments saved from the reviewed AI draft. The event is still a draft.', { exact: true })).toBeVisible()
+    await expect(page.getByRole('main').getByText('2 appointments saved from the reviewed draft. The event is still a draft.', { exact: true })).toBeVisible()
     assert.equal(saves.length, 2)
     assert.equal(event.status, 'DRAFT')
     event.status = 'OPEN'

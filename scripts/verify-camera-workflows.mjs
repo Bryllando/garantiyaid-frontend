@@ -8,7 +8,7 @@ import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 
 // Every API and camera is mocked. No real biometric enrollment, release, or message is possible.
-const output = resolve('../output/camera-workflows')
+const output = resolve(process.env.CAMERA_WORKFLOW_TEST_ARTIFACTS ?? '../output/camera-workflows')
 await mkdir(output, { recursive: true })
 const eventId = '11111111-1111-4111-8111-111111111111'
 const personId = '22222222-2222-4222-8222-222222222222'
@@ -138,6 +138,19 @@ try {
   await expect(dialog.getByRole('status')).toContainText('Camera ready')
   await dialog.getByLabel('Camera', { exact: true }).selectOption('usb')
   await expect(dialog.getByText('Using: USB QA Camera', { exact: true })).toBeVisible()
+  const camera = dialog.getByLabel('Live camera preview for QR scanning').locator('xpath=..')
+  for (const viewport of [{ width: 1440, height: 760 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport)
+    const frame = await camera.boundingBox()
+    const content = await camera.locator('xpath=..').boundingBox()
+    const guide = await camera.locator('div[aria-hidden="true"]').boundingBox()
+    assert.ok(frame && content && guide)
+    assert.ok(Math.abs((frame.x + frame.width / 2) - (content.x + content.width / 2)) < 2)
+    assert.ok(Math.abs((guide.x + guide.width / 2) - (frame.x + frame.width / 2)) < 2)
+    assert.ok(Math.abs((guide.y + guide.height / 2) - (frame.y + frame.height / 2)) < 2)
+    assert.ok(Math.abs(guide.width - guide.height) < 2)
+  }
+  await page.setViewportSize({ width: 1440, height: 760 })
   await page.screenshot({ path: resolve(output, 'qr-camera-desktop.png') })
   await page.evaluate(() => cameraQA.disconnect('usb'))
   await expect(dialog.getByRole('alert')).toContainText('disconnected')

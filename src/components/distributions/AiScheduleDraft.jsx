@@ -41,7 +41,7 @@ export default function AiScheduleDraft({ accessToken, distributionId, remaining
       setDraft(result); setAssignments(result.assignments)
     } catch (requestError) {
       if (isSessionExpiredError(requestError)) onSessionExpired()
-      setError(getAuthErrorMessage(requestError))
+      setError(requestError.code === 'API_UNREACHABLE' ? 'The schedule draft request was interrupted. Try generating it again.' : getAuthErrorMessage(requestError))
     } finally { requestPending.current = false; setBusy(''); onBusyChange(false) }
   }
 
@@ -69,6 +69,7 @@ export default function AiScheduleDraft({ accessToken, distributionId, remaining
   const loads = (draft?.slots ?? []).map(slot => ({ ...slot, proposed: assignments.filter(row => row.slotId === slot.slotId).length }))
   const overCapacity = loads.some(slot => slot.occupied + slot.proposed > slot.capacity)
   const changed = draft ? assignments.filter(row => !draft.assignments.some(original => original.allocationId === row.allocationId && original.slotId === row.slotId)).length : 0
+  const availabilityDraft = draft?.source === 'AVAILABLE_SLOTS'
 
   return <>
     <section className="rounded-xl border border-blue-200 bg-info-soft p-4 sm:p-5" aria-label="AI schedule planning">
@@ -81,7 +82,7 @@ export default function AiScheduleDraft({ accessToken, distributionId, remaining
           {busy === 'generating' && <p role="status" className="py-8 text-center text-sm text-copy"><LoadingLabel>Analyzing available slots and preparing a draft...</LoadingLabel></p>}
           {error && <p ref={errorRef} tabIndex={-1} role="alert" className="rounded-lg border border-red-200 bg-danger-soft p-4 text-sm leading-6 text-brand-red">{error}</p>}
           {draft && <>
-            <section aria-label="AI suggestion explanation" className="rounded-lg border border-line bg-slate-50 p-4"><h3 className="font-bold">AI suggestion</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-copy">{draft.summary}</p><p className="mt-3 text-xs leading-5 text-muted-copy">{assignments.length} beneficiaries · {changed} staff edits · Review expires {dateTime.format(new Date(draft.expiresAt))} PHT. This is a suggestion, with no guarantee of an optimal schedule.</p></section>
+            <section aria-label="Schedule draft explanation" className="rounded-lg border border-line bg-slate-50 p-4"><h3 className="font-bold">{availabilityDraft ? 'Draft from available slots' : 'AI suggestion'}</h3><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-copy">{draft.summary}</p><p className="mt-3 text-xs leading-5 text-muted-copy">{assignments.length} beneficiaries · {changed} staff edits · Review expires {dateTime.format(new Date(draft.expiresAt))} PHT.</p></section>
             <section aria-label="Proposed slot capacity"><h3 className="font-bold">Capacity after saving</h3><div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{loads.map(slot => <div key={slot.slotId} className={`rounded-lg border p-3 text-sm ${slot.occupied + slot.proposed > slot.capacity ? 'border-red-300 bg-danger-soft' : 'border-line'}`}><p className="font-semibold">{slot.sessionLabel}</p><p className="mt-1 text-xs leading-5 text-muted-copy">{slotTime(slot)}</p><p className="mt-2 font-bold tabular-nums">{slot.occupied + slot.proposed} / {slot.capacity} places</p><p className="mt-1 text-xs text-muted-copy">{slot.occupied} existing + {slot.proposed} proposed</p></div>)}</div></section>
             {overCapacity && <p role="alert" className="text-sm font-bold text-brand-red">A slot is over capacity. Move a proposed assignment to another eligible slot before saving.</p>}
             <fieldset disabled={Boolean(busy) || uncertain} className="min-w-0 space-y-3"><legend className="mb-3 font-bold">Review beneficiary assignments</legend>{draft.allocations.map(allocation => <div key={allocation.allocationId} className="grid gap-3 rounded-lg border border-line p-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] sm:items-center"><div className="min-w-0"><p className="break-words text-sm font-bold">{allocation.beneficiaryName}</p><p className="mt-1 text-xs text-muted-copy">{allocation.sitioPurok || 'Whole barangay'}</p></div><div className="min-w-0"><label htmlFor={`ai-slot-${allocation.allocationId}`} className="ga-label">Time slot for {allocation.beneficiaryName}</label><select id={`ai-slot-${allocation.allocationId}`} value={assignments.find(row => row.allocationId === allocation.allocationId)?.slotId || ''} onChange={event => { setAssignments(current => current.map(row => row.allocationId === allocation.allocationId ? { ...row, slotId: event.target.value } : row)); setReviewed(false); setError(''); attemptRef.current = null }} className="ga-input mt-2 w-full min-w-0">{draft.slots.filter(slot => allocation.eligibleSlotIds.includes(slot.slotId)).map(slot => <option key={slot.slotId} value={slot.slotId}>{slotTime(slot)} · {slot.sessionLabel} · {slot.location}</option>)}</select></div></div>)}</fieldset>

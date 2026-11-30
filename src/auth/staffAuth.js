@@ -1211,7 +1211,7 @@ export async function cancelDistributionSchedule(token, distributionId, schedule
 }
 
 export async function previewAiDistributionSchedule(token, distributionId) {
-  const data = await requestJson(`/distributions/${distributionId}/schedules/ai-draft`, { token, body: {} })
+  const data = await requestJson(`/distributions/${distributionId}/schedules/ai-draft`, { token, body: {}, signal: AbortSignal.timeout(20_000) })
   if (!data?.draftId || !data.expiresAt || !Array.isArray(data.assignments) || !Array.isArray(data.allocations) || !Array.isArray(data.slots)) throw new Error('The server returned an incomplete AI draft. Generate a new draft.')
   return data
 }
