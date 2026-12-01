@@ -578,6 +578,15 @@ export async function requestDistributionReconciliation(token, distributionId) {
   return data
 }
 
+export function requestSimulatedPayouts(token, filters) {
+  return requestJson(`/wallets/payouts${queryString(filters)}`, { token, method: 'GET' })
+}
+
+export async function approveSimulatedPayout(token, claimId) {
+  const data = await requestJson(`/wallets/payouts/${encodeURIComponent(claimId)}/approve`, { token, body: {} })
+  return data.payout
+}
+
 export async function requestWalletByBeneficiary(token, beneficiaryId) {
   const data = await requestJson(`/wallets/beneficiaries/${encodeURIComponent(beneficiaryId.trim())}`, { token, method: 'GET' })
   if (!data?.beneficiary || !Object.hasOwn(data, 'wallet') || !data?.simulation) throw new Error('The server returned an unexpected simulated-wallet response.')
