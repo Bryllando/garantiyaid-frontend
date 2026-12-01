@@ -27,7 +27,7 @@ function humanize(value) {
 }
 
 function signedAmount(transaction) {
-  return ['SIMULATED_TRANSFER_OUT', 'BENEFIT_REVERSAL', 'SIMULATED_GCASH_PAYOUT'].includes(transaction.transactionType) ? -Number(transaction.amount) : Number(transaction.amount)
+  return ['CASH_HANDOVER', 'SIMULATED_TRANSFER_OUT', 'BENEFIT_REVERSAL', 'SIMULATED_GCASH_PAYOUT'].includes(transaction.transactionType) ? -Number(transaction.amount) : Number(transaction.amount)
 }
 
 const availableBalance = wallet => (Math.round(Number(wallet.balance) * 100) - Math.round(Number(wallet.reservedPayoutAmount ?? 0) * 100)) / 100

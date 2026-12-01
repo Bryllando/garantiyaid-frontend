@@ -35,22 +35,25 @@ export function claimWorkflow(claim, distribution, role) {
   const distributionId = claim.distributionId || event.distributionId || distribution?.distributionId
   const scope = new URLSearchParams({ distribution: distributionId })
   const dispute = claim.disputes?.find((item) => activeDisputeStatuses.includes(item.status))
-  const physical = (claim.releaseMethod || event.deliveryMode) === 'PHYSICAL_GOODS'
+  const mode = claim.releaseMethod || event.deliveryMode
+  const cash = mode === 'PHYSICAL_CASH'
+  const physical = cash || mode === 'PHYSICAL_GOODS'
   const closed = ['CLOSED', 'CANCELLED'].includes(event.status)
   const done = claim.claimStatus === 'CLAIMED'
   const receiptReady = ['CLAIMED', 'VOIDED'].includes(claim.claimStatus)
   const base = { receiptReady, canRelease: false, tone: 'pending' }
   if (dispute) return { ...base, label: 'On hold — dispute under review', owner: 'Independent Admin / DSWD reviewer', next: 'Review the active case before any further release or credit.', action: 'Open dispute', href: `/claim-accountability?${scope}&view=disputes&search=${encodeURIComponent(dispute.referenceNo || dispute.disputeId)}` }
   if (claim.claimStatus === 'VOIDED') return { ...base, label: 'Voided claim', tone: 'danger', owner: 'Admin / DSWD reviewer', next: 'Review the recorded decision and any remaining remediation. Original release evidence is preserved.', action: 'Review dispute records', href: `/claim-accountability?${scope}&view=disputes&search=${encodeURIComponent(claim.claimId)}` }
-  if (done) return { ...base, label: physical ? 'Released' : 'Credited', transactionLabel: physical ? claim.receipt ? 'Completed — released and receipted' : 'Released — receipt pending' : 'Credited', tone: 'success', owner: 'Admin review', next: claim.receipt ? 'Review the recorded evidence and original receipt. Event closure is handled separately.' : 'Issue the receipt to finish documenting this transaction.' }
+  if (done) return { ...base, label: physical ? 'Handed over' : 'Credited', transactionLabel: physical ? claim.receipt ? 'Completed — released and receipted' : 'Released — receipt pending' : 'Credited', tone: 'success', owner: 'Admin review', next: claim.receipt ? 'Review the recorded evidence and original receipt. Event closure is handled separately.' : 'Issue the receipt to finish documenting this transaction.' }
   if (claim.claimStatus === 'REJECTED' || claim.isDuplicateFlag) return { ...base, label: claim.isDuplicateFlag ? 'Flagged for review' : 'Claim rejected', tone: 'danger', owner: 'Admin / DSWD reviewer', next: claim.isDuplicateFlag ? 'File the beneficiary’s concern for independent review. An assigned Admin or DSWD reviewer can confirm the record and clear the hold. Verification and release remain separate steps.' : 'Inspect the verification record and recorded concern before continuing.' }
   if (closed) return { ...base, label: event.status === 'CANCELLED' ? 'Event cancelled' : 'Event closed', owner: 'Admin review', next: 'No completed release is recorded. Review the preserved event records; further release is unavailable.' }
   if (claim.claimStatus === 'VERIFIED') {
     const open = event.status === 'OPEN'
-    return { ...base, label: physical ? 'Awaiting physical release' : 'Awaiting simulated credit', transactionLabel: physical ? 'Identity verified — awaiting release' : 'Awaiting simulated credit', owner: physical ? 'Barangay staff' : 'DSWD staff',
-      next: !open ? 'The event must be open before release or credit.' : physical ? 'The assigned Barangay Facilitator records the handover and its evidence.' : 'DSWD reviews the verified claim and records its simulated credit.',
-      canRelease: physical && open && role === 'BARANGAY_FACILITATOR',
-      ...(!physical && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(role) ? { action: role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions', href: `/dswd/ledger?${scope}` } : {}),
+    const ready = physical && (!cash || claim.cashCreditRecorded)
+    return { ...base, label: ready ? 'Ready for handover' : 'Awaiting DSWD credit', transactionLabel: ready ? 'Ready for handover' : 'Awaiting DSWD credit', owner: ready ? 'Barangay staff' : 'DSWD staff',
+      next: !open ? 'The event must be open before release or credit.' : ready ? 'The assigned Barangay Facilitator records the handover and its evidence.' : 'DSWD reviews the verified claim and authorizes its credit.',
+      canRelease: ready && open && role === 'BARANGAY_FACILITATOR',
+      ...(!ready && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(role) ? { action: role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions', href: `/dswd/ledger?${scope}` } : {}),
     }
   }
   const pending = claimChecks(claim, distribution).filter((item) => item.required && !item.complete)

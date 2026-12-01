@@ -27,7 +27,8 @@ export default function ClaimReceiptDialog({ receipt, onClose, onDispute, onPrin
   const snapshot = receipt.snapshot
   const evidence = snapshot.verificationEvidence
   const release = snapshot.assistance
-  const physicalRelease = release.deliveryMode === 'PHYSICAL_GOODS'
+  const cash = release.deliveryMode === 'PHYSICAL_CASH'
+  const physicalRelease = cash || release.deliveryMode === 'PHYSICAL_GOODS'
   const qrValue = `${window.location.origin}/claim-accountability?distribution=${snapshot.distribution.distributionId}&claim=${snapshot.claim.claimId}&receipt=${encodeURIComponent(receipt.receiptNo)}&hash=${receipt.evidenceHash}`
 
   useEffect(() => { dialogRef.current?.showModal() }, [])
@@ -119,7 +120,7 @@ export default function ClaimReceiptDialog({ receipt, onClose, onDispute, onPrin
             </dl>
           </section>
 
-          {physicalRelease && <section className="mt-6 rounded-xl border border-emerald-200 bg-success-soft p-5" aria-labelledby="receipt-release-heading"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-brand-green shadow-sm"><Icon name="check" /></span><div><p className="text-xs font-bold uppercase tracking-[0.1em] text-brand-green">Physical handover recorded</p><h3 id="receipt-release-heading" className="mt-1 text-lg font-extrabold text-ink">Release evidence</h3></div></div><dl className="mt-5 grid gap-4 border-t border-emerald-200 pt-4 text-sm sm:grid-cols-2"><ReceiptField label="Package or item" value={release.package?.name} /><ReceiptField label="Quantity handed over" value={release.package ? `${release.package.quantity} ${release.package.unit}` : 'Not recorded; refer to the signed release log'} /><ReceiptField label="Evidence type" value={humanize(release.evidence?.type)} /><ReceiptField label="Evidence reference" value={release.evidence?.reference} mono />{release.evidence?.notes && <div className="sm:col-span-2"><ReceiptField label="Release notes" value={release.evidence.notes} /></div>}</dl></section>}
+          {physicalRelease && <section className="mt-6 rounded-xl border border-emerald-200 bg-success-soft p-5" aria-labelledby="receipt-release-heading"><div className="flex items-start gap-3"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-brand-green shadow-sm"><Icon name="check" /></span><div><p className="text-xs font-bold uppercase tracking-[0.1em] text-brand-green">Physical handover recorded</p><h3 id="receipt-release-heading" className="mt-1 text-lg font-extrabold text-ink">Release evidence</h3></div></div><dl className="mt-5 grid gap-4 border-t border-emerald-200 pt-4 text-sm sm:grid-cols-2"><ReceiptField label={cash ? "Handover" : "Package or item"} value={cash ? "Cash pickup" : release.package?.name} /><ReceiptField label={cash ? "Cash handed over" : "Quantity handed over"} value={cash ? money.format(Number(release.amount)) : release.package ? `${release.package.quantity} ${release.package.unit}` : 'Not recorded; refer to the signed release log'} /><ReceiptField label="Evidence type" value={humanize(release.evidence?.type)} /><ReceiptField label="Evidence reference" value={release.evidence?.reference} mono />{release.evidence?.notes && <div className="sm:col-span-2"><ReceiptField label="Release notes" value={release.evidence.notes} /></div>}</dl></section>}
 
           <section className="mt-7 rounded-xl border border-line bg-slate-50 p-5" aria-labelledby="receipt-evidence-heading">
             <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">

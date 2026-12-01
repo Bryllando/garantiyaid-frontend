@@ -582,8 +582,8 @@ export function requestSimulatedPayouts(token, filters) {
   return requestJson(`/wallets/payouts${queryString(filters)}`, { token, method: 'GET' })
 }
 
-export async function approveSimulatedPayout(token, claimId) {
-  const data = await requestJson(`/wallets/payouts/${encodeURIComponent(claimId)}/approve`, { token, body: {} })
+export async function cancelLegacyPayout(token, claimId, reason) {
+  const data = await requestJson(`/wallets/payouts/${encodeURIComponent(claimId)}/cancel`, { token, body: { reason } })
   return data.payout
 }
 

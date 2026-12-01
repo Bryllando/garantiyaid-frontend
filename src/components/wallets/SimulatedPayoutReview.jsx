@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { approveSimulatedPayout, getAuthErrorMessage, isSessionExpiredError, requestSimulatedPayouts } from '../../auth/staffAuth.js'
+import { cancelLegacyPayout, getAuthErrorMessage, isSessionExpiredError, requestSimulatedPayouts } from '../../auth/staffAuth.js'
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { SkeletonRows } from '../ui/skeleton.jsx'
 
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const statuses = {
-  PENDING: ['Awaiting approval', 'bg-warning-soft text-brand-amber'],
-  FAILED: ['Failed · Ready for retry', 'bg-danger-soft text-brand-red'],
+  PENDING: ['Reservation held', 'bg-warning-soft text-brand-amber'],
+  FAILED: ['Failed / reservation held', 'bg-danger-soft text-brand-red'],
+  REVERSED: ['Cancelled', 'bg-slate-100 text-copy'],
   COMPLETED: ['Completed (simulated)', 'bg-success-soft text-brand-green'],
 }
 
@@ -36,14 +37,12 @@ export default function SimulatedPayoutReview({ distributionId, token, canApprov
     return () => { active = false }
   }, [distributionId, token, page, status, queryKey, onSessionExpired])
 
-  async function confirm() {
+  async function confirm(reason) {
     setApprovalError('')
     try {
-      const payout = await approveSimulatedPayout(token, selected.claimId)
+      const payout = await cancelLegacyPayout(token, selected.claimId, reason)
       setSelected(null)
-      setMessage(payout.status === 'COMPLETED'
-        ? `Simulated payout completed. Reference ${payout.referenceNo}.`
-        : 'The simulation failed. The amount is still reserved. Retry the same payout when ready.')
+      setMessage(`Reservation released. Reference ${payout.referenceNo}.`)
       setReload(value => value + 1)
       onChange()
     } catch (error) {
@@ -58,7 +57,7 @@ export default function SimulatedPayoutReview({ distributionId, token, canApprov
       <header className="flex flex-wrap items-start justify-between gap-4 border-b border-line bg-slate-50 p-5">
         <div className="flex min-w-0 items-start gap-3">
           <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-info-soft text-brand-blue"><Icon name="ledger" /></span>
-          <div><h2 id="payout-review-heading" className="scroll-mt-40 text-xl font-bold text-ink">Simulated GCash payouts</h2><p className="mt-1 text-sm text-copy">Review payout requests after the claim has been verified and the assistance credit recorded.</p></div>
+          <div><h2 id="payout-review-heading" className="scroll-mt-40 text-xl font-bold text-ink">Historical GCash payouts</h2><p className="mt-1 text-sm text-copy">Review completed receipts and outstanding reservations. DSWD can cancel a reservation after checking the original credit. To reassign the aid for cash pickup, reverse that prior credit in Transactions before staff allocate it again.</p></div>
         </div>
         <span className="rounded-md bg-info-soft px-3 py-1.5 text-xs font-semibold text-brand-blue">Simulation · No real funds transferred</span>
       </header>
@@ -75,7 +74,7 @@ export default function SimulatedPayoutReview({ distributionId, token, canApprov
       {!current ? <SkeletonRows label="Loading payout requests" className="p-5" rows={2} /> : current.error
         ? <p role="alert" className="p-5 text-sm text-brand-red">{current.error}</p>
         : current.data.payouts.length === 0
-          ? <p className="p-5 text-sm text-copy">{status ? 'No payouts match this status.' : 'Requests appear here once beneficiaries submit them from the app.'}</p>
+          ? <p className="p-5 text-sm text-copy">{status ? 'No payouts match this status.' : 'No historical payouts for this distribution.'}</p>
           : <ul className="grid gap-3 p-4 sm:p-5 lg:grid-cols-2">{current.data.payouts.map(payout => {
             const [label, tone] = statuses[payout.status]
             return <li key={payout.claimId} className="flex min-w-0 flex-col gap-3 rounded-xl border border-line p-4">
@@ -86,11 +85,11 @@ export default function SimulatedPayoutReview({ distributionId, token, canApprov
               <dl className="grid grid-cols-2 gap-2 rounded-lg bg-slate-50 p-3"><div><dt className="text-xs text-copy">Approved amount</dt><dd className="font-bold tabular-nums text-ink">{money.format(payout.amount)}</dd></div><div><dt className="text-xs text-copy">GCash destination</dt><dd className="text-sm font-medium text-ink">{payout.maskedDestination}</dd></div></dl>
               <p className="break-all text-xs text-muted-copy">{payout.referenceNo}</p>
               {payout.receipt ? <button type="button" disabled={Boolean(loadingReceiptId)} className="ga-btn-secondary mt-auto self-start" onClick={() => onReceipt(payout.receipt)}>View payout receipt</button>
-                : canApprove && <button type="button" className="ga-btn-primary mt-auto self-start" onClick={() => { setApprovalError(''); setSelected(payout) }}>{payout.status === 'FAILED' ? 'Retry simulated payout' : 'Review payout'}</button>}
+                : canApprove && ['PENDING', 'FAILED'].includes(payout.status) && <button type="button" className="ga-btn-primary mt-auto self-start" onClick={() => { setApprovalError(''); setSelected(payout) }}>Review reservation</button>}
             </li>
           })}</ul>}
       {current?.data && (page > 1 || page < current.data.totalPages) && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3 text-sm"><span>Page {page} of {current.data.totalPages}</span><div className="flex gap-2"><button type="button" className="ga-btn-secondary" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><button type="button" className="ga-btn-secondary" disabled={page >= current.data.totalPages} onClick={() => setPage(value => value + 1)}>Next</button></div></div>}
-      <ConfirmationDialog open={Boolean(selected)} title={selected?.status === 'FAILED' ? 'Retry this payout?' : 'Approve this payout?'} actionLabel={selected?.status === 'FAILED' ? 'Retry simulated payout' : 'Approve simulated payout'}
+      <ConfirmationDialog open={Boolean(selected)} title="Cancel this historical reservation?" actionLabel="Cancel reservation" reasonLabel="Reason for releasing the reservation" reasonMaxLength={500} destructive
         description={selected ? `${name(selected.beneficiary)} · ${money.format(selected.amount)} · GCash ${selected.maskedDestination}` : ''}
         error={approvalError} onCancel={() => setSelected(null)} onConfirm={confirm}>
         <p className="mt-3 rounded-md bg-info-soft p-3 text-sm text-copy">Simulation · No real funds transferred</p>

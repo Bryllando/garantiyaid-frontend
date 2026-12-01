@@ -32,7 +32,7 @@ import { creditReviewBlockers, readCreditQueueLocation } from '../utils/ledgerRe
 const moneyFormatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const distributionStatuses = ['', 'DRAFT', 'OPEN', 'CLOSED', 'CANCELLED']
-const transactionTypes = ['', 'BENEFIT_CREDIT', 'BENEFIT_REVERSAL', 'SIMULATED_GCASH_PAYOUT', 'SIMULATED_TRANSFER_IN', 'SIMULATED_TRANSFER_OUT']
+const transactionTypes = ['', 'BENEFIT_CREDIT', 'CASH_HANDOVER', 'BENEFIT_REVERSAL', 'SIMULATED_GCASH_PAYOUT', 'SIMULATED_TRANSFER_IN', 'SIMULATED_TRANSFER_OUT']
 const transactionStatuses = ['', 'PENDING', 'COMPLETED', 'FAILED', 'REVERSED']
 
 const eventLabels = {
@@ -256,7 +256,7 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
   useEffect(() => {
     if (!canAccess || view !== 'ledger' || ledgerMode !== 'events' || !selectedId || !selectedDistribution?.status) return undefined
     let active = true
-    const request = selectedDistribution?.status === 'OPEN' && selectedDistribution?.deliveryMode === 'SIMULATED_WALLET'
+    const request = selectedDistribution?.status === 'OPEN' && ['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(selectedDistribution.deliveryMode)
       ? requestCreditableClaims(session.accessToken, selectedId, { ...creditQuery, pageSize: 10 })
       : Promise.resolve({ claims: [], summary: { creditableClaimCount: 0 }, pagination: { page: 1, total: 0, totalPages: 0 } })
     request.then((data) => {
@@ -523,7 +523,7 @@ function DataRow({ label, value, tone }) {
 function LedgerDashboard({ token, onSessionExpired, distributions, selectedId, selectedDistribution, selectDistribution, isAdmin, filtered, onClearFilters, onNavigate, snapshot, transactions, eventFilters, readyCount, creditSearch, creditQueue, payoutReview, result, error, isRefreshing, isMutating, retry }) {
   const hasDistributions = distributions.length > 0
   const funds = snapshot?.summary.fundUtilization
-  const creditOpen = selectedDistribution?.deliveryMode === 'SIMULATED_WALLET' && selectedDistribution.status === 'OPEN'
+  const creditOpen = ['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(selectedDistribution?.deliveryMode) && selectedDistribution.status === 'OPEN'
   return (
     <div className="mt-4">
       {hasDistributions && <section className="ga-card border-t-4 border-t-brand-navy p-4 sm:p-6" aria-label="Selected distribution context">
@@ -534,10 +534,10 @@ function LedgerDashboard({ token, onSessionExpired, distributions, selectedId, s
         <p className="mt-1 text-sm leading-6 text-copy">
           {[selectedDistribution?.barangay?.barangayName, selectedDistribution?.program?.programName || selectedDistribution?.program?.programCode, selectedDistribution?.deliveryMode && humanize(selectedDistribution.deliveryMode)].filter(Boolean).join(' · ')}
         </p>
-        {creditOpen && <a href="#credit-queue-heading" className="ga-admin-link underline underline-offset-4">{readyCount === undefined ? 'View credit queue' : `${readyCount} ${creditSearch ? 'matching credit-ready claims' : 'ready for simulated credit'}`}</a>}
+        {creditOpen && <a href="#credit-queue-heading" className="ga-admin-link underline underline-offset-4">{readyCount === undefined ? 'View credit queue' : `${readyCount} ${creditSearch ? 'matching credit-ready claims' : 'ready for DSWD credit'}`}</a>}
         {funds && <>
           <dl aria-label="Simulated event funds" className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3 sm:gap-5">
-            {[['Allocated', funds.allocatedAmount], ['Net credited', funds.netCreditedAmount], ['Remaining', funds.remainingAmount]].map(([label, amount]) =>
+            {(selectedDistribution.deliveryMode === 'PHYSICAL_CASH' ? [['Allocated cash', funds.allocatedAmount], ['Awaiting handover', snapshot.reconciliation?.cashAwaitingHandoverAmount], ['Cash paid out', snapshot.reconciliation?.cashPaidOutAmount]] : [['Allocated', funds.allocatedAmount], ['Net credited', funds.netCreditedAmount], ['Remaining', funds.remainingAmount]]).map(([label, amount]) =>
               <div key={label} className="min-w-0"><dt className="text-sm text-copy">{label}</dt><dd className="mt-1 break-words font-bold tabular-nums text-ink sm:text-xl">{formatMoney(amount)}</dd></div>
             )}
           </dl>
@@ -559,7 +559,7 @@ function LedgerDashboard({ token, onSessionExpired, distributions, selectedId, s
           </div>
           <button type="button" onClick={() => { if (!isRefreshing && !isMutating) retry() }} aria-disabled={isRefreshing || isMutating} className="ga-btn-secondary aria-disabled:opacity-60"><Icon name="reset" className="size-4" />Refresh ledger</button>
         </div>
-        <nav aria-label="Event ledger sections" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-2 text-sm font-semibold text-brand-blue">{[['credit-queue-heading', 'Awaiting credit'], ...(payoutReview ? [['payout-review-heading', 'Payout requests']] : []), ['transactions-heading', 'Transactions'], ['event-reconciliation', 'Reconciliation']].map(([id, label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{label}</a>)}{isAdmin && <><a href={`/distributions/manage?event=${encodeURIComponent(selectedId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="inline-flex min-h-11 items-center underline underline-offset-4">View event setup</a><a href={`/reports?distribution=${encodeURIComponent(selectedId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="inline-flex min-h-11 items-center underline underline-offset-4">Event report</a></>}</nav>
+        <nav aria-label="Event ledger sections" className="mt-3 flex flex-wrap gap-x-5 gap-y-1 border-t border-line pt-2 text-sm font-semibold text-brand-blue">{[['credit-queue-heading', 'Awaiting credit'], ...(payoutReview ? [['payout-review-heading', 'Historical payouts']] : []), ['transactions-heading', 'Transactions'], ['event-reconciliation', 'Reconciliation']].map(([id, label]) => <a key={id} href={`#${id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{label}</a>)}{isAdmin && <><a href={`/distributions/manage?event=${encodeURIComponent(selectedId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="inline-flex min-h-11 items-center underline underline-offset-4">View event setup</a><a href={`/reports?distribution=${encodeURIComponent(selectedId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="inline-flex min-h-11 items-center underline underline-offset-4">Event report</a></>}</nav>
       </section>}
       {eventFilters}
       {!hasDistributions ? <section className="ga-card mt-6 flex items-start gap-4 p-5 sm:p-6" aria-labelledby="empty-ledger-heading"><span className="grid size-11 shrink-0 place-items-center rounded-lg bg-info-soft text-brand-blue"><Icon name={filtered ? 'search' : 'ledger'} /></span><div className="min-w-0"><h2 id="empty-ledger-heading" className="text-xl font-extrabold text-ink">{filtered ? 'No distributions match your filters' : 'No distributions in this scope'}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-copy">{filtered ? 'Try a different status or date range, or clear the filters to see all available events.' : isAdmin ? 'Distribution events appear here once they are created. Open distribution events to review the setup or create an event.' : 'No distribution events are available in your authorized area. Ask your system administrator to confirm the event and your assigned scope.'}</p>{filtered ? <button type="button" onClick={onClearFilters} className="ga-btn-secondary mt-4"><Icon name="close" className="size-4" />Show all distributions</button> : isAdmin ? <a href="/distributions/manage" onClick={(event) => { event.preventDefault(); onNavigate('/distributions/manage') }} className="ga-btn-primary mt-4"><Icon name="calendar" className="size-4" />View distribution events</a> : <button type="button" onClick={retry} className="ga-btn-secondary mt-4"><Icon name="reset" className="size-4" />Refresh ledger</button>}</div></section> : <>
@@ -581,9 +581,9 @@ function CreditQueue({ data, query, onQuery, loading, error, retry, deliveryMode
   const claims = data?.claims ?? []
   const total = data?.pagination.total ?? 0
   const pages = Math.max(1, data?.pagination.totalPages ?? 1)
-  const available = deliveryMode === 'SIMULATED_WALLET' && distributionStatus === 'OPEN'
+  const available = ['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(deliveryMode) && distributionStatus === 'OPEN'
   return <section className="ga-card min-w-0 overflow-hidden" aria-labelledby="credit-queue-heading">
-    <header className="border-b border-line p-5"><h2 id="credit-queue-heading" tabIndex={-1} className="scroll-mt-40 text-xl font-bold text-ink">Ready for simulated credit</h2><p className="mt-2 text-sm leading-6 text-muted-copy">Review a beneficiary's verified claim before recording the credit.</p></header>
+    <header className="border-b border-line p-5"><h2 id="credit-queue-heading" tabIndex={-1} className="scroll-mt-40 text-xl font-bold text-ink">Verified claims awaiting credit</h2><p className="mt-2 text-sm leading-6 text-muted-copy">Review a beneficiary's verified claim before recording the credit.</p></header>
     {!available ? <div className="p-5 text-sm leading-6 text-copy"><h3 className="font-bold text-ink">{deliveryMode === 'PHYSICAL_GOODS' ? 'Physical release workflow' : 'Crediting unavailable'}</h3><p className="mt-2">{deliveryMode === 'PHYSICAL_GOODS' ? 'Barangay staff record the physical handover. These claims do not enter the simulated wallet queue.' : 'Verified claims can only be credited while the distribution event is open.'}</p></div> : <>
       <form aria-label="Search credit queue" onSubmit={(event) => { event.preventDefault(); onQuery({ search: new FormData(event.currentTarget).get('search').trim(), page: 1 }) }} className="border-b border-line p-5"><label htmlFor="credit-search" className="ga-label">Find beneficiary</label><div className="mt-2 flex flex-wrap gap-2"><div className="relative min-w-0 flex-1 basis-48"><Icon name="search" className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-copy" /><input key={query.search} id="credit-search" name="search" type="search" autoComplete="off" maxLength={100} defaultValue={query.search} placeholder="Name or claim ID" className="ga-input pl-11" /></div><button type="submit" disabled={loading || disabled} className="ga-btn-primary"><Icon name="search" className="size-4" />Search</button>{query.search && <button type="button" onClick={() => { onQuery({ search: '', page: 1 }); requestAnimationFrame(() => document.getElementById('credit-search')?.focus()) }} disabled={loading || disabled} className="ga-btn-secondary"><Icon name="close" className="size-4" />Clear search</button>}</div><p className="mt-2 text-xs leading-5 text-muted-copy">Search all matching claims in this event.</p></form>
       {loading ? <SkeletonRows label="Loading credit queue" /> : error ? <div role="alert" className="p-5 text-sm leading-6"><p className="font-bold">Credit queue could not be loaded</p><p className="mt-1 text-copy">{error}</p><button type="button" onClick={retry} className="ga-btn-secondary mt-3">Retry credit queue</button></div> : <>
@@ -668,7 +668,7 @@ function TransactionReference({ reference }) {
 
 function TransactionTable({ transactions, disabled, loadingReceiptId, onReceipt, onReverse }) {
   const amount = (transaction) => {
-    const reversal = ['BENEFIT_REVERSAL', 'SIMULATED_TRANSFER_OUT', 'SIMULATED_GCASH_PAYOUT'].includes(transaction.transactionType)
+    const reversal = ['CASH_HANDOVER', 'BENEFIT_REVERSAL', 'SIMULATED_TRANSFER_OUT', 'SIMULATED_GCASH_PAYOUT'].includes(transaction.transactionType)
     return <span className={`font-extrabold ${reversal ? 'text-brand-amber' : 'text-brand-green'}`}>{reversal ? '−' : '+'}{formatMoney(transaction.amount)}</span>
   }
 

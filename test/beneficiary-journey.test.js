@@ -62,7 +62,7 @@ test('assistance stages distinguish approval, assignment, verification and relea
   assert.match(stages[4].detail, /Barangay Facilitator/)
   const verified = beneficiaryJourney(enrollment, event, { ...records, claim: { ...records.claim, claimStatus: 'VERIFIED' } }, 'SYSTEM_ADMIN')
   assert.equal(verified[3].complete, true)
-  assert.equal(verified[4].status, 'Awaiting physical release')
+  assert.equal(verified[4].status, 'Ready for handover')
   const credited = beneficiaryJourney(enrollment, { ...event, deliveryMode: 'SIMULATED_WALLET' }, { ...records, claim: { ...records.claim, claimStatus: 'CLAIMED' } }, 'DSWD_STAFF')
   assert.equal(credited[4].status, 'Credited')
   assert.equal(credited[2].href, '/enrollments?enrollment=enrollment-1')
@@ -106,7 +106,7 @@ test('active disputes agree with the release screen and preserve completed hando
     }
   }
   const claim = { ...records.claim, claimStatus: 'VERIFIED', disputes: [{ status: 'RESOLVED' }] }
-  assert.equal(beneficiaryJourney(enrollment, event, { ...records, claim }, 'BARANGAY_FACILITATOR')[4].status, 'Awaiting physical release')
+  assert.equal(beneficiaryJourney(enrollment, event, { ...records, claim }, 'BARANGAY_FACILITATOR')[4].status, 'Ready for handover')
 });
 
 test('enrollment lookup reads later pages and excludes a different person with the same name', async (t) => {
