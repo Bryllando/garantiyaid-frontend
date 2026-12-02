@@ -10,6 +10,13 @@ const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', ti
 const submissionDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
 const normalizedName = person => fullName(person).trim().toLowerCase().replace(/\s+/g, ' ')
 const birthDateKey = person => person.birthDate.slice(0, 10)
+const faceCheckHelp = {
+  MISMATCH: 'The selfie did not pass the face check. Request a new live selfie or a correction to the identity evidence.',
+  PROCESSOR_TIMEOUT: 'The face service took too long. Retry the face check with the same evidence.',
+  PHOTO_ID_UNREADABLE: 'The photo ID could not be checked. Request a clear image of the portrait side.',
+  SELFIE_UNREADABLE: 'The selfie could not be checked. Request a new live selfie with one clear face.',
+  UNAVAILABLE: 'Retry the face check. If it stays unavailable, ask the system administrator to check the face service.',
+}
 
 function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister }) {
   const [search, setSearch] = useState(account.lastName)
@@ -28,7 +35,9 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const [correctionTargets, setCorrectionTargets] = useState([])
   const intakeId = account.intakes?.[0]?.intakeId
   const currentTarget = selected?.beneficiaryId ?? null
-  const faceReady = !account.awaitingEvidence && (!intakeId || intake?.faceCheck?.result === 'MATCHED' && intake.faceCheck.beneficiaryId === currentTarget)
+  const targetCheck = intake?.faceCheck?.beneficiaryId === currentTarget ? intake?.faceCheck : null
+  const faceReady = !account.awaitingEvidence && (!intakeId || targetCheck?.result === 'MATCHED')
+  const searchReady = results && !loading && !error && search.trim() === filters.search
   const selectedIsLinked = selected?.mobileAccount?.status === 'LINKED'
   const exactLinkedMatch = !selected && !loading && !error && results?.beneficiaries.some(person => (
     person.mobileAccount?.status === 'LINKED' && normalizedName(person) === normalizedName(account) && birthDateKey(person) === birthDateKey(account)
@@ -119,7 +128,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       <h4 className="font-semibold text-ink">Record match</h4>
       <form className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={findRecords}>
         <div className="min-w-0 flex-1"><label htmlFor="mobile-match-search" className="ga-label">Find an existing beneficiary in this barangay</label><div className="relative mt-2"><Icon name="search" className="pointer-events-none absolute left-3 top-3.5 size-4 text-muted-copy" /><input id="mobile-match-search" className="ga-input pl-10" maxLength={100} value={search} onChange={event => setSearch(event.target.value)} placeholder="Last name, email, or PhilSys number" /></div></div>
-        <button type="submit" className="ga-btn-secondary" disabled={loading}>Search records</button>
+        <button type="submit" className="ga-btn-secondary" disabled={loading || checkingFace}>Search records</button>
       </form>
       {error && <p role="alert" className="mt-4 text-sm text-brand-red">{error} Search again to retry.</p>}
       {loading ? <SkeletonRows label="Finding beneficiary records" className="mt-5" rows={2} /> : !error && results && <>
@@ -140,15 +149,19 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
         {nameDiffers && birthDateDiffers ? 'The name and birth date differ from the mobile request.' : nameDiffers ? 'The name differs from the mobile request.' : 'The birth date differs from the mobile request.'} Check the official evidence or request a correction.
       </p>}
       {(selectedIsLinked || exactLinkedMatch) && <p className="mt-4 text-sm text-copy">{selectedIsLinked ? 'This record belongs to an existing mobile account. Use account recovery if the applicant needs access.' : 'A record with the same name and birth date already has a mobile account. Select the record to compare face evidence, or use account recovery.'}</p>}
-      {intake && !exactLinkedMatch && <div className="mt-4 flex flex-wrap items-center gap-2">
-        <button type="button" className="ga-btn-secondary" disabled={checkingFace || loading || !results || Boolean(error)} onClick={checkFace}>{checkingFace ? 'Checking face…' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>
-        {faceReady && <span role="status" className="text-sm font-semibold text-brand-green">{intake.faceCheck.source === 'EXISTING_FACE' ? 'Selfie matched the selected record’s face reference.' : 'Selfie matched the submitted photo ID.'}</span>}
+      {intake && !exactLinkedMatch && <div className="mt-4 space-y-2">
+        <button type="button" className="ga-btn-secondary" disabled={checkingFace || !searchReady} onClick={checkFace}>{checkingFace ? 'Checking face…' : targetCheck?.result === 'UNAVAILABLE' ? 'Retry face check' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>
+        <p id="mobile-face-check-help" role="status" className={`text-sm leading-6 ${faceReady ? 'font-semibold text-brand-green' : 'text-copy'}`}>
+          {checkingFace ? 'Comparing the submitted evidence. The face service can take longer on the first check.'
+            : faceReady ? targetCheck.source === 'EXISTING_FACE' ? 'Selfie matched the selected record’s face reference.' : 'Selfie matched the submitted photo ID.'
+              : faceCheckHelp[targetCheck?.failureReason] ?? faceCheckHelp[targetCheck?.result] ?? 'A successful face check is required before you can continue.'}
+        </p>
       </div>}
       </section>
       <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
         <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets([]); setDecision({ type: 'REJECT' }) }}>Request correction</button>
-        {selected && !selectedIsLinked && <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || loading || Boolean(error)} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>}
-        {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" disabled={!faceReady || checkingFace || !results || loading || Boolean(error) || search.trim() !== filters.search} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
+        {selected && !selectedIsLinked && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>}
+        {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
       </div>
     </>}
     <ConfirmationDialog open={Boolean(decision)} onCancel={() => setDecision(null)} onConfirm={confirm} error={decisionError}
