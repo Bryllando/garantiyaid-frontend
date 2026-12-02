@@ -21,8 +21,11 @@ export default function ProgramBeneficiaryReport({ session, onSessionExpired, in
   }, [])
   useEffect(() => {
     let current = true
-    allPages(page => requestPrograms(session.accessToken, page), 'programs').then(rows => {
-      if (current) setPrograms(rows.sort((a, b) => a.programName.localeCompare(b.programName) || a.programCode.localeCompare(b.programCode)))
+    Promise.all([
+      allPages(page => requestPrograms(session.accessToken, page), 'programs'),
+      allPages(page => requestPrograms(session.accessToken, { ...page, status: 'ARCHIVED' }), 'programs'),
+    ]).then(([currentPrograms, archivedPrograms]) => {
+      if (current) setPrograms([...currentPrograms, ...archivedPrograms].sort((a, b) => a.programName.localeCompare(b.programName) || a.programCode.localeCompare(b.programCode)))
     }).catch(issue => {
       if (!current) return
       if (isSessionExpiredError(issue)) onSessionExpired()
@@ -69,7 +72,7 @@ export default function ProgramBeneficiaryReport({ session, onSessionExpired, in
       <div className="min-w-0 flex-1"><label htmlFor="roster-program" className="ga-label">Assistance program</label>
         <select id="roster-program" value={selected ? programId : ''} disabled={!programs?.length || busy} className="ga-input mt-2 w-full" onChange={event => chooseProgram(event.target.value)}>
           <option value="">{listError ? 'Programs unavailable' : !programs ? 'Loading programs…' : programs.length ? 'Choose a program' : 'No programs available'}</option>
-          {programs?.map(program => <option key={program.programId} value={program.programId}>{program.programName} ({program.programCode})</option>)}
+          {programs?.map(program => <option key={program.programId} value={program.programId}>{program.programName} ({program.programCode}){program.status === 'ARCHIVED' ? ' · Archived' : ''}</option>)}
         </select>
       </div>
       <button type="submit" disabled={!selected || busy} className="ga-btn-primary shrink-0">{busy ? <LoadingLabel>Preparing PDF…</LoadingLabel> : <><Icon name="download" className="size-4" />Download beneficiary PDF</>}</button>

@@ -1020,6 +1020,22 @@ export async function requestProgram(token, programId) {
   return data.program
 }
 
+export function recordProgramFunding(token, programId, body) {
+  return requestJson(`/programs/${programId}/funding`, { token, body })
+}
+
+export function changeProgramIntake(token, programId, body) {
+  return requestJson(`/programs/${programId}/intake`, { token, method: 'PATCH', body })
+}
+
+export function archiveProgram(token, programId, reason) {
+  return requestJson(`/programs/${programId}/archive`, { token, body: { reason } })
+}
+
+export function restoreProgram(token, programId, reason) {
+  return requestJson(`/programs/${programId}/restore`, { token, body: { reason } })
+}
+
 export async function requestProgramEligibilityPreview(token, programId, filters) {
   const data = await requestJson(`/programs/${programId}/eligibility-preview${queryString(filters)}`, { token, method: 'GET' })
   if (!Array.isArray(data?.candidates) || !data?.pagination || !data?.referenceDate) {

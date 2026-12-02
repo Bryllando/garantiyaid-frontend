@@ -52,6 +52,9 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   ))
   const nameDiffers = selected && normalizedName(selected) !== normalizedName(account)
   const birthDateDiffers = selected && birthDateKey(selected) !== birthDateKey(account)
+  const identityEvidence = account.identityEvidence
+  const identityDocument = identityEvidence?.document
+  const reviewIdentityPath = identityDocument && `/beneficiaries?beneficiary=${encodeURIComponent(account.beneficiaryId)}&identityDocument=${encodeURIComponent(identityDocument.documentId)}&identityRequest=${encodeURIComponent(account.accountId)}#identity-photo-document`
 
   useEffect(() => {
     if (!intakeId) return
@@ -143,8 +146,22 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
     {account.status !== 'PENDING' ? <div className="mt-5 rounded-lg border border-line p-4">
       <h4 className="font-semibold">{account.status === 'LINKED' ? 'Linked beneficiary record' : 'Correction requested'}</h4>
       {account.beneficiary && <><p className="mt-2 text-sm">{fullName(account.beneficiary)} · {date(account.beneficiary.birthDate)}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => onOpenRecord(account.beneficiaryId)}>Open beneficiary record<Icon name="arrowRight" className="size-4" /></button></>}
-      {account.status === 'LINKED' && <p className="mt-3 text-sm">Identity review: {account.identityStatus === 'MATCHED' ? 'Face matched · Pending admin approval' : account.identityStatus?.toLowerCase()}</p>}
-      {isAdmin && account.identityStatus === 'MATCHED' && <div className="mt-3 flex flex-wrap gap-2"><p className="w-full text-sm">Review the photo ID in the linked beneficiary record before approving.</p><button className="ga-btn-primary" onClick={() => setDecision({ type: 'APPROVE' })}>Approve verified identity</button><button className="ga-btn-secondary" onClick={() => setDecision({ type: 'RETURN' })}>Return for correction</button></div>}
+      {account.status === 'LINKED' && <section className="mt-4 rounded-lg border border-line bg-slate-50 p-4" aria-label="Mobile identity review">
+        <h4 className="font-semibold">{account.identityStatus === 'MATCHED' ? 'Identity awaiting approval' : account.identityStatus === 'APPROVED' ? 'Identity approved' : account.identityStatus === 'CORRECTION' ? 'Identity correction requested' : 'Waiting for mobile identity check'}</h4>
+        {['MATCHED', 'APPROVED'].includes(account.identityStatus) && <p className="mt-2 text-sm text-copy">Saved face check · Selfie matched the selected photo ID.</p>}
+        {account.identityStatus === 'CORRECTION' && account.identityNote && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-copy">{account.identityNote}</p>}
+        {identityDocument ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white p-3">
+          <div className="min-w-0"><p className="text-xs font-semibold text-muted-copy">Photo ID used for the check</p><p className="mt-1 break-all text-sm font-semibold">{identityDocument.originalFileName}</p><p className="mt-1 text-sm text-copy">{identityDocument.reviewStatus === 'SUBMITTED' ? 'Awaiting document review' : identityDocument.reviewStatus.toLowerCase().replaceAll('_', ' ')}</p></div>
+          {identityDocument.reviewStatus !== 'REMOVED' && <a className="ga-btn-secondary" href={reviewIdentityPath} onClick={event => { event.preventDefault(); onNavigate(reviewIdentityPath) }}>Review this photo ID<Icon name="arrowRight" className="size-4" /></a>}
+        </div> : account.identityStatus === 'MATCHED' && <p className="mt-2 text-sm text-brand-red">The photo ID used for this match is unavailable.</p>}
+        {account.identityStatus === 'MATCHED' && <div className="mt-3 space-y-3">
+          <p className="text-sm text-copy">{!identityEvidence?.consentActive ? 'This check needs current consent. Return it for correction.' : identityDocument?.reviewStatus !== 'ACCEPTED' ? 'Review and accept this exact photo ID before approving identity.' : !identityEvidence?.canApprove ? 'An active beneficiary record and an eligible photo ID are required.' : 'Photo ID and consent are ready for System Admin approval.'}</p>
+          {isAdmin && <div className="flex flex-wrap gap-2">
+            {identityEvidence?.canApprove && <button type="button" className="ga-btn-primary" onClick={() => setDecision({ type: 'APPROVE' })}>Approve verified identity</button>}
+            <button type="button" className="ga-btn-secondary" onClick={() => setDecision({ type: 'RETURN' })}>Return for correction</button>
+          </div>}
+        </div>}
+      </section>}
       {account.reviewNote && account.reviewNote !== intake?.correction?.note && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-copy">{account.reviewNote}</p>}
     </div> : <>
       <section className="rounded-xl border border-line px-4 py-4 sm:p-5" aria-label="Record match">
@@ -223,7 +240,9 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
   const [detailError, setDetailError] = useState('')
   const [detailReload, setDetailReload] = useState(0)
   const [notice, setNotice] = useState('')
+  const [identityOnly, setIdentityOnly] = useState(false)
   const isBurial = type === 'BURIAL'
+  const showIdentityFilter = !isBurial && status === 'LINKED'
 
   useEffect(() => { dialogRef.current.showModal() }, [])
   useEffect(() => { if (selectedId) backRef.current?.focus() }, [selectedId])
@@ -245,7 +264,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       if (fetching) return
       fetching = true
       try {
-        const result = await load(token, { status, page })
+        const result = await load(token, { status, page, ...(showIdentityFilter && identityOnly && { identity: 'MATCHED' }) })
         if (!active) return
         const lastPage = Math.max(1, result.pagination.totalPages)
         if (page > lastPage) { setPage(lastPage); return }
@@ -270,7 +289,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refreshVisible)
     }
-  }, [token, isBurial, status, page, reload, onSessionExpired, selectedId, onRefreshCount])
+  }, [token, isBurial, status, page, reload, onSessionExpired, selectedId, onRefreshCount, showIdentityFilter, identityOnly])
   useEffect(() => {
     if (!selectedId) return
     let active = true
@@ -324,6 +343,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
         <label className="ga-label flex-1 sm:flex-none">Request type<select className="ga-input mt-1" value={type} onChange={event => changeFilter(() => setType(event.target.value))}><option value="REGISTRATION">Registration</option><option value="BURIAL">Burial</option></select></label>
         <label className="ga-label flex-1 sm:flex-none">Request status<select ref={statusRef} className="ga-input mt-1" value={status} onChange={event => changeFilter(() => setStatus(event.target.value))}><option value="PENDING">Needs review</option><option value="LINKED">{isBurial ? 'Completed' : 'Linked accounts'}</option><option value="REJECTED">Correction requested</option></select></label>
         <button type="button" className="ga-btn-secondary sm:ml-auto" onClick={refresh} disabled={loading}><Icon name="reset" className="size-4" />Refresh</button>
+        {showIdentityFilter && <label className="flex min-h-11 w-full items-center gap-2 text-sm font-medium text-copy"><input type="checkbox" className="size-4 accent-brand-blue" checked={identityOnly} onChange={event => changeFilter(() => setIdentityOnly(event.target.checked))} />Identity awaiting approval only</label>}
       </div>
       <div ref={listRef} className="min-h-0 overflow-y-auto overscroll-contain">
         {notice && <p role="status" className="mx-4 mt-4 flex items-start gap-3 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm leading-6 text-emerald-800 sm:mx-6"><Icon name="check" className="mt-0.5 size-5 shrink-0" /><span>{notice}</span></p>}
@@ -338,6 +358,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
               <button type="button" data-request-id={id} onClick={() => openRequest(id)} className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border border-line bg-white px-4 py-4 text-left shadow-xs hover:border-brand-blue/40 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue sm:px-5">
                 <span className="min-w-0 flex-1">
                   <strong className="block break-words font-semibold">{fullName(account)}</strong>
+                  {showIdentityFilter && account.identityStatus === 'MATCHED' && <span className="mt-1 inline-flex rounded-full border ga-status-warning px-2 py-0.5 text-xs font-semibold">Identity awaiting approval</span>}
                   <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-copy">
                     <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs font-medium">{isBurial ? 'Burial' : 'Registration'}</span>
                     <span>{barangay}</span>

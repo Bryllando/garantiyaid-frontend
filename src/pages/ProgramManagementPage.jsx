@@ -1,4 +1,5 @@
 import ProgramImportDialog from '../components/programs/ProgramImportDialog.jsx'
+import ProgramFundingIntakeDialog from '../components/programs/ProgramFundingIntakeDialog.jsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
@@ -9,7 +10,9 @@ import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { otherDocumentNames, programDocumentRequirements } from '../utils/programDocuments.js'
 import {
   activateProgram,
+  archiveProgram,
   cancelProgram,
+  changeProgramIntake,
   closeProgram,
   createProgram,
   createProgramCriterion,
@@ -21,11 +24,13 @@ import {
   requestProgram,
   requestProgramEligibilityPreview,
   requestPrograms,
+  recordProgramFunding,
+  restoreProgram,
   updateProgram,
   updateProgramCriterion,
 } from '../auth/staffAuth.js'
 
-const statuses = ['', 'DRAFT', 'ACTIVE', 'CLOSED', 'CANCELLED']
+const statuses = ['', 'DRAFT', 'ACTIVE', 'CLOSED', 'CANCELLED', 'ARCHIVED']
 const documentTypes = ['VALID_ID', 'BIRTH_CERTIFICATE', 'BARANGAY_CERTIFICATE', 'PROOF_OF_RESIDENCY', 'MEDICAL_CERTIFICATE', 'PWD_ID', 'SENIOR_CITIZEN_ID', 'OTHER']
 const documentDescriptions = {
   VALID_ID: 'Identification document',
@@ -60,12 +65,28 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const emptyProgram = { programName: '', programCode: '', programType: '', description: '', grantAmount: '', budgetAmount: '', applicationStartDate: '', applicationEndDate: '', requiredDocumentTypes: [], otherRequiredDocumentNames: [] }
 const emptyCriterion = { criterionName: '', fieldName: 'AGE', operator: 'GREATER_THAN_OR_EQUAL', expectedInput: '', isRequired: true }
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
+const fundingDateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const moneyFormatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 
 const humanize = (value = '') => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase()).replace(/\bId\b/g, 'ID').replace(/\bPwd\b/g, 'PWD')
 const dateOnly = (value) => value?.slice(0, 10) ?? ''
 const displayDate = (value) => value ? dateFormatter.format(new Date(value)) : 'Not specified'
 const displayMoney = (value) => value === null || value === undefined ? 'Not specified' : moneyFormatter.format(Number(value))
+
+function programIntakeLabel(program) {
+  if (program.status !== 'ACTIVE') return 'Applications closed'
+  if (program.applicationsPaused) return 'Applications paused'
+  return program.acceptingApplications ? 'Accepting applications' : 'Outside application period'
+}
+
+function programFundingLabel(program) {
+  if (program.remainingAmount == null) return 'Funding not set'
+  if (Number(program.remainingAmount) <= 0) return 'No funds available'
+  if (program.status !== 'ACTIVE') return 'Funding recorded'
+  const grant = Number(program.grantAmount)
+  if (grant <= 0) return 'Grant amount required for allocations'
+  return Number(program.remainingAmount) < grant ? 'Below one grant' : 'Funds available'
+}
 
 function StatusBadge({ value }) {
   const style = value === 'ACTIVE' ? 'ga-status-success' : value === 'DRAFT' ? 'ga-status-warning' : value === 'CANCELLED' ? 'ga-status-danger' : 'border-line bg-slate-100 text-copy'
@@ -390,9 +411,12 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
   const [importOpen, setImportOpen] = useState(false)
   const [criterionForm, setCriterionForm] = useState(null)
   const [confirmation, setConfirmation] = useState(null)
+  const [confirmationError, setConfirmationError] = useState('')
+  const [programOperation, setProgramOperation] = useState('')
   const detailRef = useRef(null)
   const canRead = ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR'].includes(session.user.role)
   const canManage = ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(session.user.role)
+  const isAdmin = session.user.role === 'SYSTEM_ADMIN'
   const isLoadingDetail = Boolean(selectedId) && (detail?.programId !== selectedId || detail?.reload !== reload)
   const selected = !isLoadingDetail && detail?.programId === selectedId ? detail.program : null
   const detailError = !isLoadingDetail && detail?.programId === selectedId ? detail.error : ''
@@ -457,17 +481,40 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
       setCriterionForm(null); setReload((value) => value + 1)
     } catch (error) { reportError(error); throw error }
   }
-  async function confirmAction() {
+  async function confirmAction(reason) {
     const action = confirmation
     if (!action) return
+    setConfirmationError('')
     try {
       if (action.kind === 'delete-criterion') await deleteProgramCriterion(session.accessToken, selectedId, action.criterion.criterionId)
       else if (action.kind === 'activate') await activateProgram(session.accessToken, selectedId)
       else if (action.kind === 'close') await closeProgram(session.accessToken, selectedId)
+      else if (action.kind === 'pause') await changeProgramIntake(session.accessToken, selectedId, { action: 'PAUSE' })
+      else if (action.kind === 'archive') await archiveProgram(session.accessToken, selectedId, reason)
+      else if (action.kind === 'restore') await restoreProgram(session.accessToken, selectedId, reason)
       else await cancelProgram(session.accessToken, selectedId)
+      if (action.kind === 'archive' || action.kind === 'restore') {
+        const next = { search: selected.programCode, status: action.kind === 'archive' ? 'ARCHIVED' : '' }
+        setDraft(next)
+        setFilters(next)
+        setPage(1)
+      }
       toast.success(action.success)
       setConfirmation(null); setReload((value) => value + 1)
-    } catch (error) { reportError(error); throw error }
+    } catch (error) { if (isSessionExpiredError(error)) onSessionExpired(); else setConfirmationError(getAuthErrorMessage(error)); throw error }
+  }
+
+  async function saveProgramOperation(fields) {
+    try {
+      if (programOperation === 'funding') await recordProgramFunding(session.accessToken, selectedId, fields)
+      else await changeProgramIntake(session.accessToken, selectedId, { action: 'RESUME', ...fields })
+      toast.success(programOperation === 'funding' ? 'Additional funding recorded.' : 'Application intake updated.')
+      setProgramOperation('')
+      setReload(value => value + 1)
+    } catch (error) {
+      if (isSessionExpiredError(error)) onSessionExpired()
+      throw error
+    }
   }
 
   const rows = data?.programs ?? []
@@ -476,28 +523,57 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
       <header className="ga-page-header ga-page-header-with-actions border-b border-line pb-6"><div className="ga-page-heading"><p className="ga-eyebrow">Assistance service directory</p><h1 className="ga-page-title">{session.user.role === 'SYSTEM_ADMIN' ? 'Assistance programs' : canManage ? 'Assistance program management' : 'Assistance program browser'}</h1><p className="ga-page-copy">{session.user.role === 'SYSTEM_ADMIN' ? 'Define eligibility, documents, grant values, and application periods before planning a distribution.' : canManage ? 'Maintain eligibility, documents, grant values, and application periods for assistance programs.' : 'Review published assistance program details and requirements.'}</p></div>{canManage && <div className="ga-page-actions"><button type="button" onClick={() => setImportOpen(true)} className="ga-btn-secondary">Import programs</button><button type="button" onClick={() => setProgramForm({ program: null })} className="ga-btn-primary">Create program</button></div>}</header>
       {!canRead ? <section className="ga-card mt-6 p-8 text-center" role="alert"><h2 className="ga-section-heading">Program access unavailable</h2><p className="mt-2 text-muted-copy">Your staff account is not authorized to view assistance programs.</p></section> : <>
         {session.user.role !== 'SYSTEM_ADMIN' && <section className="mt-6 rounded-xl border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy">{canManage ? <><strong className="text-ink">Publishing control:</strong> programs remain in draft until eligibility rules are complete and an authorized administrator or DSWD staff member activates them.</> : <><strong className="text-ink">Reference access:</strong> program details are read-only. Authorized administrators and DSWD staff manage rules, requirements, and publishing.</>}</section>}
-        <form onSubmit={applyFilters} className="ga-card mt-5 grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_13rem_auto] sm:p-5" aria-label="Program filters"><div><label htmlFor="program-search" className="ga-label">Search programs</label><input id="program-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} className="ga-input mt-2" placeholder="Name, code, or type" /></div><div><label htmlFor="program-status" className="ga-label">Program status</label><select id="program-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All statuses'}</option>)}</select></div><button className="ga-btn-primary">Apply filters</button></form>
+        <form onSubmit={applyFilters} className="ga-card mt-5 grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_13rem_auto] sm:p-5" aria-label="Program filters"><div><label htmlFor="program-search" className="ga-label">Search programs</label><input id="program-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} className="ga-input mt-2" placeholder="Name, code, or type" /></div><div><label htmlFor="program-status" className="ga-label">Program status</label><select id="program-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'Current programs'}</option>)}</select></div><button className="ga-btn-primary">Apply filters</button></form>
         {isLoading ? <LoadingState /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-6" role="alert"><h2 className="font-extrabold">Programs could not be loaded</h2><p className="mt-2 text-sm text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setReload((value) => value + 1) }} className="ga-btn-primary mt-4">Try again</button></section> : <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(26rem,0.9fr)]">
           <section className="ga-card overflow-hidden"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 id="program-registry-heading" className="ga-section-heading scroll-mt-36">Program registry</h2><p className="mt-1 text-sm text-muted-copy">{data.pagination.total} matching {data.pagination.total === 1 ? 'program' : 'programs'}</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold">Page {data.pagination.page}</span></div>
-            {rows.length === 0 ? <div className="p-10 text-center"><span className="mx-auto grid size-12 place-items-center rounded-full bg-info-soft font-black text-brand-blue">0</span><h3 className="mt-4 font-extrabold">No programs found</h3><p className="mt-2 text-sm text-muted-copy">Adjust the search or status filter.</p></div> : <div className="divide-y divide-line">{rows.map((program) => <button key={program.programId} type="button" onClick={() => openProgram(program.programId)} aria-pressed={selectedId === program.programId} className={`block min-h-24 w-full cursor-pointer px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-blue ${selectedId === program.programId ? 'bg-info-soft' : 'bg-white'}`}><div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="truncate font-extrabold text-ink">{program.programName}</p><p className="mt-1 text-sm font-semibold text-brand-blue">{program.programCode} · {humanize(program.programType)}</p></div><StatusBadge value={program.status} /></div><div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-copy"><span>{displayMoney(program.grantAmount)} per beneficiary</span><span>{program.criteria.length} {program.criteria.length === 1 ? 'criterion' : 'criteria'}</span></div></button>)}</div>}
+            {rows.length === 0 ? <div className="p-10 text-center"><span className="mx-auto grid size-12 place-items-center rounded-full bg-info-soft font-black text-brand-blue">0</span><h3 className="mt-4 font-extrabold">No programs found</h3><p className="mt-2 text-sm text-muted-copy">Adjust the search or status filter.</p></div> : <div className="divide-y divide-line">{rows.map((program) => <button key={program.programId} type="button" onClick={() => openProgram(program.programId)} aria-pressed={selectedId === program.programId} className={`block min-h-24 w-full cursor-pointer px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-blue ${selectedId === program.programId ? 'bg-info-soft' : 'bg-white'}`}><div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="truncate font-extrabold text-ink">{program.programName}</p><p className="mt-1 text-sm font-semibold text-brand-blue">{program.programCode} · {humanize(program.programType)}</p></div><StatusBadge value={program.status} /></div><div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-copy"><span>{programIntakeLabel(program)}</span><span>{programFundingLabel(program)}</span></div></button>)}</div>}
             {data.pagination.totalPages > 1 && <div className="flex items-center justify-between border-t border-line px-5 py-4 text-sm"><span>Page {page} of {data.pagination.totalPages}</span><div className="flex gap-2"><button type="button" disabled={page === 1} onClick={() => { setIsLoading(true); setPage((value) => value - 1) }} className="ga-btn-secondary min-h-11 px-4 text-sm">Previous</button><button type="button" disabled={page === data.pagination.totalPages} onClick={() => { setIsLoading(true); setPage((value) => value + 1) }} className="ga-btn-secondary min-h-11 px-4 text-sm">Next</button></div></div>}
           </section>
           {selectedId && <a id="program-return" href="#program-registry-heading" className="-mb-3 inline-flex min-h-11 scroll-mt-36 items-center gap-2 self-start rounded-lg px-2 text-sm font-bold text-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue xl:hidden">Back to program registry</a>}
           <section ref={detailRef} tabIndex={-1} className="ga-card scroll-mt-36 overflow-hidden focus:outline-2 focus:outline-offset-2 focus:outline-brand-blue" aria-label="Selected program" aria-live="polite" aria-busy={isLoadingDetail}>{isLoadingDetail ? <div className="p-6" role="status"><span className="sr-only">Loading program details...</span><Skeleton className="h-7 w-3/4" /><Skeleton className="mt-5 h-32 w-full" /><Skeleton className="mt-4 h-44 w-full" /></div> : detailError ? <div className="p-5 sm:p-6" role="alert"><h2 className="ga-section-heading">Program details could not be loaded</h2><p className="mt-2 text-sm leading-6 text-copy">{detailError}</p><button type="button" onClick={() => setReload(value => value + 1)} className="ga-btn-primary mt-4">Try again</button></div> : !selected ? <div className="p-10 text-center"><h2 className="ga-section-heading">Select a program</h2><p className="mt-2 text-sm text-muted-copy">Choose a registry item to review its configuration.</p></div> : <>
-            <div className="border-b border-line p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><p className="ga-eyebrow">{selected.programCode}</p><h2 className="mt-2 text-2xl font-extrabold">{selected.programName}</h2></div><StatusBadge value={selected.status} /></div><p className="mt-3 text-sm leading-6 text-muted-copy">{selected.description || 'No program description recorded.'}</p><dl className="mt-5 grid grid-cols-2 gap-4 text-sm"><div><dt className="text-muted-copy">Grant amount</dt><dd className="mt-1 font-bold">{displayMoney(selected.grantAmount)}</dd></div><div><dt className="text-muted-copy">Program budget</dt><dd className="mt-1 font-bold">{displayMoney(selected.budgetAmount)}</dd></div><div><dt className="text-muted-copy">Applications open</dt><dd className="mt-1 font-bold">{displayDate(selected.applicationStartDate)}</dd></div><div><dt className="text-muted-copy">Applications close</dt><dd className="mt-1 font-bold">{displayDate(selected.applicationEndDate)}</dd></div></dl></div>
+            <div className="border-b border-line p-5 sm:p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="ga-eyebrow">{selected.programCode}</p><h2 className="mt-2 break-words text-2xl font-extrabold">{selected.programName}</h2></div><StatusBadge value={selected.status} /></div>
+              {selected.description && <p className="mt-3 text-sm leading-6 text-muted-copy">{selected.description}</p>}
+              {isAdmin && selected.status !== 'ARCHIVED' && <button type="button" className="ga-btn-secondary mt-4 border-red-200 text-brand-red" onClick={() => setConfirmation({ kind: 'archive', title: 'Archive this program?', description: 'The program moves to the Archived filter. Its enrollments, allocations, receipts, and funding history remain available.', reasonLabel: 'Reason for archiving', actionLabel: 'Archive program', success: 'Program archived.', destructive: true })}>Archive program</button>}
+            </div>
+            {selected.status === 'ARCHIVED' ? <section aria-label="Program archive" className="border-b border-line bg-slate-50 p-5 sm:p-6">
+              <h3 className="font-extrabold">Archived program</h3>
+              <p className="mt-1 break-words text-sm text-copy">{selected.archiveReason}</p>
+              {isAdmin && <button type="button" className="ga-btn-secondary mt-4" onClick={() => setConfirmation({ kind: 'restore', title: 'Restore this program?', description: 'The program returns to the registry. Resume applications separately when you are ready to accept new cases.', reasonLabel: 'Reason for restoration', actionLabel: 'Restore program', success: 'Program restored.' })}>Restore program</button>}
+            </section> : null}
+            <section aria-label="Program funding" className="border-b border-line p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div><h3 className="font-extrabold">Funding</h3><p className="mt-1 text-sm text-copy">{programFundingLabel(selected)}</p></div>
+                {canManage && ['ACTIVE', 'CLOSED'].includes(selected.status) && <button type="button" className="ga-btn-secondary" onClick={() => setProgramOperation('funding')}>Record additional funding</button>}
+              </div>
+              <dl className="mt-4 grid gap-2 sm:grid-cols-3">{[['Total funding', selected.budgetAmount], ['Committed', selected.committedAmount], ['Remaining', selected.remainingAmount]].map(([label, amount]) => <div key={label} className="rounded-lg border border-line bg-slate-50 px-3 py-3"><dt className="text-xs font-medium text-muted-copy">{label}</dt><dd className="mt-1 break-words font-extrabold">{displayMoney(amount)}</dd></div>)}</dl>
+              {selected.grantAmount != null && Number(selected.grantAmount) > 0 && <p className="mt-3 text-sm text-copy">{displayMoney(selected.grantAmount)} per beneficiary</p>}
+              {!!selected.fundingHistory?.length && <details className="mt-4"><summary className="flex min-h-11 cursor-pointer items-center font-semibold text-brand-blue">Recent funding records</summary><ul className="divide-y divide-line rounded-lg border border-line">{selected.fundingHistory.map(entry => <li key={entry.auditId} className="break-words p-3 text-sm"><p className="font-semibold">{displayMoney(entry.details.amount)} added</p><p className="mt-1 text-copy">{entry.details.reference}</p><p className="mt-1 text-xs text-muted-copy">{entry.user?.fullName || 'Staff'} · <time dateTime={entry.createdAt}>{fundingDateFormatter.format(new Date(entry.createdAt))} PHT</time></p></li>)}</ul></details>}
+            </section>
+            <section aria-label="Application intake" className="border-b border-line p-5 sm:p-6">
+              <h3 className="font-extrabold">Application intake</h3>
+              <p className="mt-1 text-sm text-copy">{programIntakeLabel(selected)}</p>
+              <dl className="mt-3 grid grid-cols-2 gap-4 text-sm"><div><dt className="text-muted-copy">Applications open</dt><dd className="mt-1 font-semibold">{displayDate(selected.applicationStartDate)}</dd></div><div><dt className="text-muted-copy">Applications close</dt><dd className="mt-1 font-semibold">{displayDate(selected.applicationEndDate)}</dd></div></dl>
+              {canManage && ['ACTIVE', 'CLOSED'].includes(selected.status) && <div className="mt-4 flex flex-wrap gap-2">
+                {selected.status === 'ACTIVE' && !selected.applicationsPaused && <button type="button" className="ga-btn-secondary" onClick={() => setConfirmation({ kind: 'pause', title: 'Pause new applications?', description: 'Existing applications and scheduled pickups remain available for staff review.', actionLabel: 'Pause applications', success: 'New applications paused.' })}>Pause applications</button>}
+                <button type="button" className="ga-btn-secondary" onClick={() => setProgramOperation('intake')}>{selected.acceptingApplications ? 'Edit application period' : 'Resume applications'}</button>
+              </div>}
+            </section>
             {['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(session.user.role) && <div className="border-b border-line px-5 sm:px-6"><a className="ga-admin-link min-h-11" href={`/reports?program=${encodeURIComponent(selected.programId)}`} onClick={event => { if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) } }}><Icon name="reports" className="size-4" />Beneficiary list (PDF)</a></div>}
             {canManage && selected.status === 'DRAFT' && <div className="border-b border-line bg-warning-soft/50 p-5 text-sm leading-6 sm:p-6"><p className="font-bold text-ink">Next step: {selected.criteria.length ? 'review and activate the program' : 'add an eligibility criterion'}</p><p className="mt-1 text-copy">{selected.criteria.length ? 'Confirm the budget, requirements, and rules below before opening this program for enrollment.' : 'A draft needs at least one rule before it can be activated for enrollment.'}</p></div>}
             {session.user.role === 'SYSTEM_ADMIN' && selected.status === 'ACTIVE' && <div className="flex flex-col gap-4 border-b border-blue-200 bg-info-soft p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6"><div><p className="text-xs font-bold uppercase tracking-wide text-brand-blue">Ready for distribution planning</p><p className="mt-1 text-sm leading-6 text-copy">Use this active program to create a distribution draft. Service sessions and beneficiaries are added in the next workspace.</p></div><a href={`/distributions/manage?program=${encodeURIComponent(selected.programId)}&create=1`} onClick={(event) => { event.preventDefault(); onNavigate(`/distributions/manage?program=${encodeURIComponent(selected.programId)}&create=1`) }} className="ga-btn-primary shrink-0">Plan distribution</a></div>}
             <div className="border-b border-line p-5 sm:p-6"><div className="flex items-center justify-between gap-4"><div><h3 className="font-extrabold">Eligibility criteria</h3><p className="mt-1 text-sm text-muted-copy">Rules evaluated during enrollment review.</p></div>{canManage && selected.status === 'DRAFT' && <button type="button" onClick={() => setCriterionForm({ criterion: null })} className="ga-btn-secondary min-h-11 px-4 text-sm">Add criterion</button>}</div>{selected.criteria.length === 0 ? <div className="mt-4 rounded-lg border border-amber-200 bg-warning-soft p-4 text-sm text-brand-amber">No eligibility criterion has been recorded.</div> : <ul className="mt-4 space-y-3">{selected.criteria.map((criterion) => <li key={criterion.criterionId} className="rounded-lg border border-line p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-bold">{criterion.criterionName}</p><p className="mt-1 text-sm text-muted-copy">{humanize(criterion.fieldName)} · {humanize(criterion.operator)} · {Array.isArray(criterion.expectedValue) ? criterion.expectedValue.join(', ') : String(criterion.expectedValue)}</p></div>{criterion.isRequired && <span className="rounded-full bg-info-soft px-2.5 py-1 text-xs font-bold text-brand-blue">Required</span>}</div>{canManage && selected.status === 'DRAFT' && <div className="mt-3 flex gap-2"><button type="button" onClick={() => setCriterionForm({ criterion })} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-blue hover:bg-info-soft">Edit</button><button type="button" onClick={() => setConfirmation({ kind: 'delete-criterion', criterion, success: 'Eligibility criterion removed.', title: 'Remove this criterion?', description: 'The rule will no longer be used when determining program eligibility.', actionLabel: 'Remove criterion', destructive: true })} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-red hover:bg-danger-soft">Remove</button></div>}</li>)}</ul>}</div>
-            <div className="p-5 sm:p-6"><h3 className="font-extrabold">Required documents</h3><div className="mt-3 flex flex-wrap gap-2">{selected.requiredDocumentTypes.length ? programDocumentRequirements(selected).map((requirement) => <span key={requirement.label} className="rounded-full border border-line bg-slate-50 px-3 py-1.5 text-xs font-bold text-copy">{requirement.documentType === 'OTHER' ? requirement.label : humanize(requirement.documentType)}</span>) : <span className="text-sm text-muted-copy">No documentary requirements configured.</span>}</div>{canManage && <div className="mt-6 flex flex-wrap gap-3">{selected.status === 'DRAFT' && <><button type="button" onClick={() => setProgramForm({ program: selected })} className="ga-btn-secondary">Edit details</button><button type="button" disabled={selected.criteria.length === 0} onClick={() => setConfirmation({ kind: 'activate', success: 'Program activated for enrollment.', title: 'Activate this program?', description: 'Its eligibility rules and requirements will become available to staff handling enrollments.', actionLabel: 'Activate program' })} className="ga-btn-primary">Activate program</button></>}{selected.status === 'ACTIVE' && <button type="button" onClick={() => setConfirmation({ kind: 'close', success: 'Program closed to new enrollments.', title: 'Close this program?', description: 'New enrollments will stop. Resolve pending and verified claims before closing.', actionLabel: 'Close program' })} className="ga-btn-secondary">Close enrollment</button>}{['DRAFT', 'ACTIVE'].includes(selected.status) && <button type="button" onClick={() => setConfirmation({ kind: 'cancel', success: 'Program cancelled.', title: 'Cancel this program?', description: 'Cancellation is permanent and should only be used when the assistance program will not proceed.', actionLabel: 'Cancel program', destructive: true })} className="ga-btn-danger">Cancel program</button>}</div>}</div>
-            {canManage && selected.criteria.length > 0 && <ProgramEligibilityPreview key={`${selected.programId}:${reload}`} barangays={barangays} programId={selected.programId} token={session.accessToken} onSessionExpired={onSessionExpired} />}
+            <div className="p-5 sm:p-6"><h3 className="font-extrabold">Required documents</h3><div className="mt-3 flex flex-wrap gap-2">{selected.requiredDocumentTypes.length ? programDocumentRequirements(selected).map((requirement) => <span key={requirement.label} className="rounded-full border border-line bg-slate-50 px-3 py-1.5 text-xs font-bold text-copy">{requirement.documentType === 'OTHER' ? requirement.label : humanize(requirement.documentType)}</span>) : <span className="text-sm text-muted-copy">No documentary requirements configured.</span>}</div>{canManage && <div className="mt-6 flex flex-wrap gap-3">{selected.status === 'DRAFT' && <><button type="button" onClick={() => setProgramForm({ program: selected })} className="ga-btn-secondary">Edit details</button><button type="button" disabled={selected.criteria.length === 0} onClick={() => setConfirmation({ kind: 'activate', success: 'Program activated for enrollment.', title: 'Activate this program?', description: 'Its eligibility rules and requirements will become available to staff handling enrollments.', actionLabel: 'Activate program' })} className="ga-btn-primary">Activate program</button></>}{selected.status === 'ACTIVE' && <button type="button" onClick={() => setConfirmation({ kind: 'close', success: 'Program closed to new enrollments.', title: 'Close this program?', description: 'New enrollments will stop. Resolve pending and verified claims before closing.', actionLabel: 'Close program' })} className="ga-btn-secondary">Close program</button>}{['DRAFT', 'ACTIVE'].includes(selected.status) && <button type="button" onClick={() => setConfirmation({ kind: 'cancel', success: 'Program cancelled.', title: 'Cancel this program?', description: 'Cancellation is permanent and should only be used when the assistance program will not proceed.', actionLabel: 'Cancel program', destructive: true })} className="ga-btn-danger">Cancel program</button>}</div>}</div>
+            {canManage && selected.status !== 'ARCHIVED' && selected.criteria.length > 0 && <ProgramEligibilityPreview key={`${selected.programId}:${reload}`} barangays={barangays} programId={selected.programId} token={session.accessToken} onSessionExpired={onSessionExpired} />}
           </>}</section>
         </div>}
       </>}
       {canManage && importOpen && <ProgramImportDialog accessToken={session.accessToken} onClose={() => setImportOpen(false)} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onOpenProgram={program => { const next = { search: program.programCode, status: '' }; setDraft(next); setFilters(next); setPage(1); setIsLoading(true); openProgram(program.programId) }} />}
       {canManage && programForm && <ProgramFormDialog barangays={barangays} program={programForm.program} onClose={() => setProgramForm(null)} onSave={saveProgram} />}
       {canManage && criterionForm && <CriterionDialog barangays={barangays} criterion={criterionForm.criterion} onClose={() => setCriterionForm(null)} onSave={saveCriterion} />}
-      <ConfirmationDialog open={Boolean(confirmation)} title={confirmation?.title} description={confirmation?.description} actionLabel={confirmation?.actionLabel} destructive={confirmation?.destructive} onCancel={() => setConfirmation(null)} onConfirm={confirmAction} />
+      {programOperation && selected && <ProgramFundingIntakeDialog program={selected} funding={programOperation === 'funding'} onSave={saveProgramOperation} onClose={() => setProgramOperation('')} />}
+      {confirmation && <ConfirmationDialog open title={confirmation.title} description={confirmation.description} actionLabel={confirmation.actionLabel} destructive={confirmation.destructive}
+        reasonLabel={confirmation.reasonLabel} reasonMaxLength={500} error={confirmationError} onCancel={() => { setConfirmationError(''); setConfirmation(null) }} onConfirm={confirmAction} />}
     </DashboardShell>
   )
 }
