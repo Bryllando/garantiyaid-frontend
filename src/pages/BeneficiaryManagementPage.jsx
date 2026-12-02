@@ -19,6 +19,7 @@ import { LoadingLabel } from '../components/ui/spinner.jsx'
 import LocationFields from '../components/ui/location-fields.jsx'
 import { locationCities, locationName, needsLocationReview } from '../utils/locations.js'
 import {
+  archiveBeneficiary,
   createBeneficiary,
   downloadBeneficiaryDocument,
   getAuthErrorMessage,
@@ -50,7 +51,7 @@ const displayDate = (value) => value ? dateFormatter.format(new Date(value)) : '
 function StatusBadge({ value }) {
   const style = ['ACTIVE', 'ACCEPTED', 'APPROVED'].includes(value)
     ? 'ga-status-success'
-    : ['SUSPENDED', 'REJECTED'].includes(value)
+    : ['SUSPENDED', 'REJECTED', 'ARCHIVED'].includes(value)
       ? 'ga-status-danger'
       : ['SUBMITTED', 'PENDING', 'FOR_VALIDATION'].includes(value)
         ? 'ga-status-warning'
@@ -202,6 +203,8 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [formState, setFormState] = useState(null)
+  const [archiveTarget, setArchiveTarget] = useState(null)
+  const [archiveError, setArchiveError] = useState('')
   const [importOpen, setImportOpen] = useState(false)
   const [mobileRequestsOpen, setMobileRequestsOpen] = useState(false)
   const [mobileRequestCount, setMobileRequestCount] = useState(0)
@@ -229,6 +232,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const isFacilitator = role === 'BARANGAY_FACILITATOR'
   const canManage = role === 'SYSTEM_ADMIN' || isFacilitator
   const canSubmit = canManage || role === 'DSWD_STAFF'
+  const archived = selected?.status === 'ARCHIVED'
 
   function handleError(requestError) {
     if (isSessionExpiredError(requestError)) return onSessionExpired()
@@ -343,6 +347,20 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
     url.searchParams.delete('progressEvent')
     window.history.replaceState({}, '', `${url.pathname}${url.search}`)
     requestAnimationFrame(() => document.getElementById('beneficiary-list-heading')?.focus())
+  }
+
+  async function confirmArchive(reason) {
+    try {
+      const removed = await archiveBeneficiary(session.accessToken, archiveTarget.beneficiaryId, reason)
+      setArchiveTarget(null)
+      setSelected(removed)
+      setReload(value => value + 1)
+      toast.success('Beneficiary removed from active records.')
+    } catch (requestError) {
+      if (isSessionExpiredError(requestError)) onSessionExpired()
+      setArchiveError(getAuthErrorMessage(requestError))
+      throw requestError
+    }
   }
 
   async function saveBeneficiary(payload, evidence) {
@@ -518,7 +536,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
 
       <form onSubmit={applyFilters} className={`ga-card mt-5 items-end gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3 sm:p-5 ${selectedId ? 'hidden xl:grid' : 'grid'}`} aria-label="Beneficiary filters">
         <div><label htmlFor="beneficiary-search" className="ga-label">Search records</label><input id="beneficiary-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Name, email, or PhilSys number" className="ga-input mt-2" /></div>
-        <div><label htmlFor="beneficiary-filter-status" className="ga-label">Record status</label><select id="beneficiary-filter-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{beneficiaryStatuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All statuses'}</option>)}</select></div>
+        <div><label htmlFor="beneficiary-filter-status" className="ga-label">Record status</label><select id="beneficiary-filter-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{[...beneficiaryStatuses, 'ARCHIVED'].map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'Current records'}</option>)}</select></div>
         <div><label htmlFor="beneficiary-filter-city" className="ga-label">City</label><select id="beneficiary-filter-city" disabled={isFacilitator} value={isFacilitator ? filterBarangay?.city || '' : draft.city} onChange={event => setDraft(current => ({ ...current, city: event.target.value, barangayId: '', sitioPurok: '' }))} className="ga-input mt-2"><option value="">All cities</option>{locationCities(barangays).map(city => <option key={city} value={city}>{city}</option>)}</select></div>
         {!isFacilitator && <div><label htmlFor="beneficiary-filter-barangay" className="ga-label">Barangay</label><select id="beneficiary-filter-barangay" value={draft.barangayId} onChange={event => setDraft(current => ({ ...current, barangayId: event.target.value, sitioPurok: '' }))} className="ga-input mt-2"><option value="">All barangays</option>{barangays.filter(item => !draft.city || locationName(item.city) === locationName(draft.city)).map(item => <option key={item.barangayId} value={item.barangayId}>{item.barangayName}</option>)}</select></div>}
         <div><label htmlFor="beneficiary-filter-sitio" className="ga-label">Sitio / Purok</label><select id="beneficiary-filter-sitio" value={draft.sitioPurok} disabled={!filterBarangay} onChange={event => setDraft(current => ({ ...current, sitioPurok: event.target.value }))} className="ga-input mt-2"><option value="">All Sitios / Puroks</option>{(filterBarangay?.serviceAreas || []).map(area => <option key={area} value={area}>{area}</option>)}</select></div>
@@ -541,7 +559,12 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
             {!selectedId ? <div className="ga-card-flat p-7 text-center"><span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-info-soft text-brand-blue"><Icon name="beneficiaries" className="size-6" /></span><h2 className="ga-section-heading mt-4">Select a beneficiary</h2><p className="mt-2 text-sm leading-6 text-muted-copy">Open a record to review identity details, documents, and program readiness.</p></div> : isLoadingDetail ? <div className="ga-card p-6"><Skeleton className="h-6 w-48" /><Skeleton className="mt-5 h-32 w-full" /><Skeleton className="mt-4 h-40 w-full" /></div> : selected && <div className="ga-card overflow-hidden">
               <div className="border-b border-line bg-brand-navy p-5 text-white"><div className="flex items-start justify-between gap-4"><div><p className="text-xs font-bold uppercase tracking-[0.1em] text-blue-200">Selected record</p><h2 className="mt-2 text-xl font-extrabold">{fullName(selected)}</h2><p className="mt-1 text-sm text-blue-100">{selected.barangay?.barangayName}, {selected.barangay?.city}</p></div><StatusBadge value={selected.status} /></div></div>
               {nextTask && <section className="border-b border-line bg-info-soft p-5" aria-labelledby="beneficiary-next-task"><p className="text-sm font-bold text-brand-blue">Next task</p><h3 id="beneficiary-next-task" className="mt-1 text-lg font-bold text-ink">{nextTask.title}</h3><p className="mt-1 text-sm leading-6 text-copy">{nextTask.detail}</p><a href={nextTask.href} onClick={() => { if (nextTask.href === '#beneficiary-details-heading') { const details = detailRef.current?.querySelector('details'); if (details) details.open = true } }} className="mt-3 inline-flex min-h-11 items-center gap-2 font-bold text-brand-blue underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-blue">{nextTask.action}<Icon name="arrowRight" className="size-4" /></a></section>}
-              <section className="flex items-start gap-3 border-b border-line p-5" aria-label="Mobile account connection"><Icon name="mobile" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><div><h3 className="text-sm font-semibold">Mobile account</h3><p className="mt-1 text-sm text-copy">{selected.mobileAccount?.status === 'LINKED' ? 'Linked to this beneficiary record. Documents and applications use the same person ID.' : 'No mobile account linked. An imported record can be linked after staff confirm the account owner.'}</p></div></section>
+              <section className="flex flex-wrap items-start gap-3 border-b border-line p-5 sm:flex-nowrap" aria-label="Mobile account connection">
+                <Icon name="mobile" className="mt-0.5 size-5 shrink-0 text-brand-blue" />
+                <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">Mobile account</h3><p className="mt-1 text-sm text-copy">{selected.mobileAccount?.status === 'LINKED' ? archived ? 'Mobile beneficiary access removed.' : 'Linked to this beneficiary record. Documents and applications use the same person ID.' : 'No mobile account linked.'}</p>
+                {archived && <p className="mt-2 text-sm text-copy [overflow-wrap:anywhere]"><strong>Removal reason</strong> {selected.archiveReason}</p>}</div>
+                {role === 'SYSTEM_ADMIN' && !archived && <button type="button" onClick={() => { setArchiveError(''); setArchiveTarget(selected) }} className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto"><Icon name="trash" className="size-4" />Remove beneficiary</button>}
+              </section>
               <section aria-label="Location hierarchy" className="border-b border-line p-5"><dl className="grid gap-4 text-sm sm:grid-cols-3">{[['City', selected.barangay?.city], ['Barangay', selected.barangay?.barangayName], ['Sitio / Purok', selected.sitioPurok]].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-copy">{label}</dt><dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{value || 'Not recorded'}</dd></div>)}</dl>{needsLocationReview(selected) && <p className="mt-3 text-xs leading-5 text-brand-amber">Sitio / Purok needs location review. Its existing text is retained until staff confirm the area under this Barangay.</p>}</section>
               <BeneficiaryAssistanceProgress key={`${selected.beneficiaryId}:${reload}`} beneficiary={selected} token={session.accessToken} role={role} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />
               {role === 'BARANGAY_FACILITATOR' && selected.status === 'ACTIVE' && <div className="border-b border-line p-5"><button type="button" className="ga-btn-secondary" onClick={() => onNavigate(`/burial-referrals?beneficiary=${selected.beneficiaryId}`)}>Prepare burial referral</button><p className="mt-2 text-sm text-muted-copy">Use this living applicant’s record to prepare a request concerning a deceased family member.</p></div>}
@@ -589,6 +612,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       {canManage && (mobileRequestsOpen || mobileRequestId) && <MobileAccountRequestsDialog key={`mobile-requests:${mobileRequestId ?? 'inbox'}`} initialRequestId={mobileRequestId} initialRequestType={mobileRequestType} isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={(mobileRequest, intake) => setFormState({ mobileRequest, intake })} onRefreshCount={refreshMobileRequestCount} onClose={() => { closeMobileRequests(); setReload(value => value + 1) }} />}
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
       {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} intake={formState.intake} token={session.accessToken} isAdmin={session.user.role === 'SYSTEM_ADMIN'} onSessionExpired={onSessionExpired} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
+      {archiveTarget && <ConfirmationDialog open destructive error={archiveError} title="Remove beneficiary?" actionLabel="Remove beneficiary" reasonLabel={archiveTarget.mobileAccount?.status === 'LINKED' ? 'Reason shown to the beneficiary' : 'Reason for removal'} reasonMaxLength={500} onConfirm={confirmArchive} onCancel={() => setArchiveTarget(null)} description={`Remove ${fullName(archiveTarget)} from active records. This ends mobile beneficiary access and revokes unused claim passes. Program records, payouts, and receipts remain available for staff review.${archiveTarget.mobileAccount?.status === 'LINKED' ? ' The person will see your reason in the mobile app.' : ''}`} />}
       {reviewDialog && <ConfirmationDialog open error={reviewError} title={reviewDialog.decision === 'ACCEPTED' ? 'Accept this document?' : 'Reject this document?'} description={reviewDialog.decision === 'ACCEPTED' ? 'The document will count toward the program requirements for this beneficiary.' : 'The facilitator will see your reason and must upload a corrected replacement.'} actionLabel={reviewDialog.decision === 'ACCEPTED' ? 'Accept document' : 'Reject document'} destructive={reviewDialog.decision === 'REJECTED'} reasonLabel={reviewDialog.decision === 'REJECTED' ? 'Correction reason' : undefined} onCancel={() => setReviewDialog(null)} onConfirm={reviewDocument} />}
       {previewDocument && <BeneficiaryDocumentPreview key={previewDocument.documentId} document={previewDocument} beneficiaryId={selectedId} token={session.accessToken} onSessionExpired={onSessionExpired} onClose={() => setPreviewDocument(null)} />}
       {removeDocument && <ConfirmationDialog open destructive title="Remove this upload?" actionLabel="Remove upload" error={removeError} description="This upload will leave the current document list and stop counting toward program requirements. The stored file and audit history are retained. Accepted documents and files attached to burial referrals cannot be removed here." onCancel={() => setRemoveDocument(null)} onConfirm={confirmDocumentRemoval}><div className="mt-4 flex items-start gap-3 rounded-lg border border-line bg-slate-50 p-4"><Icon name="reports" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><div className="min-w-0 text-sm leading-6"><p className="font-semibold [overflow-wrap:anywhere]">{removeDocument.documentName || humanize(removeDocument.documentType)}</p><p className="text-muted-copy [overflow-wrap:anywhere]">{removeDocument.originalFileName}</p></div></div></ConfirmationDialog>}
