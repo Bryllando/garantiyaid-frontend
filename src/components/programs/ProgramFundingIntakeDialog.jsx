@@ -8,7 +8,8 @@ export default function ProgramFundingIntakeDialog({ program, funding, onSave, o
   const previous = useRef(null)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
-  const label = funding ? 'Record additional funding' : program.acceptingApplications ? 'Edit application period' : 'Resume applications'
+  const reopening = !funding && program.status === 'CANCELLED'
+  const label = funding ? 'Record additional funding' : reopening ? 'Reopen program' : program.acceptingApplications ? 'Edit application period' : 'Resume applications'
 
   useEffect(() => { dialog.current.showModal() }, [])
 
@@ -50,6 +51,7 @@ export default function ProgramFundingIntakeDialog({ program, funding, onSave, o
           <div><label htmlFor="program-intake-start" className="ga-label">Applications open</label><input id="program-intake-start" name="applicationStartDate" type="date" defaultValue={program.applicationStartDate?.slice(0, 10) ?? ''} autoFocus className="ga-input mt-2" /></div>
           <div><label htmlFor="program-intake-end" className="ga-label">Applications close</label><input id="program-intake-end" name="applicationEndDate" type="date" defaultValue={program.applicationEndDate?.slice(0, 10) ?? ''} className="ga-input mt-2" /></div>
           <p className="text-sm text-copy">Dates follow Philippine time. Blank dates mean no limit for that date.</p>
+          {reopening && <div><label htmlFor="program-reopen-reason" className="ga-label">Reason for reopening</label><textarea id="program-reopen-reason" name="reason" className="ga-input mt-2 resize-y" required minLength={5} maxLength={500} rows={3} /></div>}
         </>}
       </fieldset>
       {error && <p role="alert" className="mt-4 rounded-lg bg-danger-soft p-3 text-sm text-brand-red">{error}</p>}

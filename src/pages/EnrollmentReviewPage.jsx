@@ -16,6 +16,7 @@ import {
   getAuthErrorMessage,
   isSessionExpiredError,
   rejectEnrollment,
+  requestBarangays,
   requestEnrollment,
   requestEnrollmentCorrection,
   requestEnrollmentList,
@@ -135,6 +136,7 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
   const [page, setPage] = useState(initialLocation.page)
   const [data, setData] = useState(null)
   const [programs, setPrograms] = useState([])
+  const [barangays, setBarangays] = useState([])
   const [selectedId, setSelectedId] = useState(initialLocation.selectedId)
   const [selected, setSelected] = useState(null)
   const [manualDecisions, setManualDecisions] = useState({})
@@ -160,7 +162,7 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
   const isFacilitator = role === 'BARANGAY_FACILITATOR'
   const queueTitle = canReview ? 'Review queue' : 'Barangay enrollments'
   const caseActionLabel = canReview ? 'Review case' : 'View enrollment'
-  const hasFilters = Boolean(filters.search || filters.status || filters.programId)
+  const hasFilters = Object.values(filters).some(Boolean)
   const detailRef = useRef(null)
   const viewRef = useMotionEntry(selectedId || 'enrollment-queue')
 
@@ -181,6 +183,15 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
       })
     return () => { active = false }
   }, [onSessionExpired, session.accessToken])
+
+  useEffect(() => {
+    if (!canReview) return
+    let active = true
+    requestBarangays(session.accessToken)
+      .then((result) => { if (active) setBarangays(result) })
+      .catch((requestError) => { if (active && isSessionExpiredError(requestError)) onSessionExpired() })
+    return () => { active = false }
+  }, [canReview, onSessionExpired, session.accessToken])
 
   useEffect(() => {
     let active = true
@@ -247,11 +258,11 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
     setManualDecisions({})
     setActionError('')
     setConfirmation(null)
-    setFilters({ search: values.search.trim(), status: values.status, programId: values.programId })
+    setFilters({ ...values, search: values.search.trim() })
   }
 
   function clearFilters(event) {
-    const cleared = { search: '', status: '', programId: '' }
+    const cleared = { search: '', status: '', programId: '', barangayId: '' }
     setDraft(cleared)
     applyFilters(event, cleared)
   }
@@ -377,10 +388,11 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
 
       {role === 'SYSTEM_ADMIN' && <div className={selectedId ? 'hidden xl:block' : ''}><BeneficiaryWorkflowNav currentPath="/enrollments" onNavigate={onNavigate} /></div>}
 
-      <form onSubmit={applyFilters} className={`ga-card mt-6 items-end gap-4 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_11rem_16rem_auto] sm:p-5 ${selectedId ? 'hidden xl:grid' : 'grid'}`} aria-label="Enrollment filters">
+      <form onSubmit={applyFilters} className={`ga-card mt-6 items-end gap-4 p-4 sm:grid-cols-2 sm:p-5 ${canReview ? '2xl:grid-cols-[1fr_9rem_minmax(0,1fr)_minmax(0,1fr)_auto]' : 'xl:grid-cols-[minmax(0,1fr)_11rem_16rem_auto]'} ${selectedId ? 'hidden xl:grid' : 'grid'}`} aria-label="Enrollment filters">
         <div className="min-w-0"><label htmlFor="enrollment-search" className="ga-label">Beneficiary</label><div className="relative mt-2"><Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-copy" /><input id="enrollment-search" type="search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Search name or PhilSys number" className="ga-input pl-11" /></div></div>
         <div><label htmlFor="enrollment-status" className="ga-label">Status</label><select id="enrollment-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All statuses'}</option>)}</select></div>
         <div><label htmlFor="enrollment-program" className="ga-label">Assistance program</label><select id="enrollment-program" value={draft.programId} onChange={(event) => setDraft((current) => ({ ...current, programId: event.target.value }))} className="ga-input mt-2"><option value="">All programs</option>{programs.map((program) => <option key={program.programId} value={program.programId}>{program.programCode} — {program.programName}</option>)}</select></div>
+        {canReview && <div><label htmlFor="enrollment-barangay" className="ga-label">Barangay</label><select id="enrollment-barangay" value={draft.barangayId} onChange={(event) => setDraft((current) => ({ ...current, barangayId: event.target.value }))} className="ga-input mt-2"><option value="">All barangays</option>{barangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}</option>)}</select></div>}
         <button type="submit" className="ga-btn-primary">Apply filters</button>
       </form>
 
