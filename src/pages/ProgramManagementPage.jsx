@@ -31,6 +31,7 @@ import {
 } from '../auth/staffAuth.js'
 
 const statuses = ['', 'DRAFT', 'ACTIVE', 'CLOSED', 'CANCELLED', 'ARCHIVED']
+const defaultProgramFilters = { search: '', status: '' }
 const documentTypes = ['VALID_ID', 'BIRTH_CERTIFICATE', 'BARANGAY_CERTIFICATE', 'PROOF_OF_RESIDENCY', 'MEDICAL_CERTIFICATE', 'PWD_ID', 'SENIOR_CITIZEN_ID', 'OTHER']
 const documentDescriptions = {
   VALID_ID: 'Identification document',
@@ -420,6 +421,7 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
   const [confirmation, setConfirmation] = useState(null)
   const [confirmationError, setConfirmationError] = useState('')
   const [programOperation, setProgramOperation] = useState('')
+  const followRegistry = useRef(false)
   const detailRef = useRef(null)
   const canRead = ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR'].includes(session.user.role)
   const canManage = ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(session.user.role)
@@ -448,7 +450,17 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
     if (!canRead) return undefined
     let active = true
     requestPrograms(session.accessToken, { page, pageSize: 20, ...filters })
-      .then((result) => { if (active) { setData(result); setError(''); setSelectedId((current) => result.programs.some((program) => program.programId === current) ? current : result.programs[0]?.programId || '') } })
+      .then((result) => {
+        if (!active) return
+        const matchRegistry = followRegistry.current
+        followRegistry.current = false
+        setData(result)
+        setError('')
+        setSelectedId((current) => {
+          if (current && (!matchRegistry || result.programs.some((program) => program.programId === current))) return current
+          return result.programs[0]?.programId || ''
+        })
+      })
       .catch((requestError) => { if (active) { if (isSessionExpiredError(requestError)) return onSessionExpired(); setError(getAuthErrorMessage(requestError)) } })
       .finally(() => { if (active) setIsLoading(false) })
     return () => { active = false }
@@ -483,7 +495,19 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
     }
   }
 
-  function applyFilters(event) { event.preventDefault(); setPage(1); setIsLoading(true); setFilters({ search: draft.search.trim(), status: draft.status }) }
+  function applyFilters(next) {
+    followRegistry.current = true
+    setDraft(next)
+    setPage(1)
+    setIsLoading(true)
+    setFilters({ ...next })
+  }
+
+  function changePage(nextPage) {
+    followRegistry.current = true
+    setIsLoading(true)
+    setPage(nextPage)
+  }
   async function saveProgram(payload) {
     try {
       const saved = programForm?.program ? await updateProgram(session.accessToken, programForm.program.programId, payload) : await createProgram(session.accessToken, payload)
@@ -527,10 +551,10 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
       const reopening = programOperation === 'intake' && selected.status === 'CANCELLED'
       if (programOperation === 'funding') await recordProgramFunding(session.accessToken, selectedId, fields)
       else await changeProgramIntake(session.accessToken, selectedId, { action: reopening ? 'REOPEN' : 'RESUME', ...fields })
-      if (reopening) {
-        const next = { search: selected.programCode, status: 'ACTIVE' }
-        setDraft(next)
-        setFilters(next)
+      const activatesProgram = programOperation === 'intake' && selected.status !== 'ACTIVE'
+      if (activatesProgram && filters.status && filters.status !== 'ACTIVE') {
+        setDraft(current => ({ ...current, status: '' }))
+        setFilters(current => ({ ...current, status: '' }))
         setPage(1)
       }
       toast.success(reopening ? 'Program reopened.' : programOperation === 'funding' ? 'Additional funding recorded.' : 'Application intake updated.')
@@ -548,11 +572,15 @@ function ProgramManagementPage({ session, onLogout, onNavigate, onSessionExpired
       <header className="ga-page-header ga-page-header-with-actions border-b border-line pb-6"><div className="ga-page-heading"><p className="ga-eyebrow">Assistance service directory</p><h1 className="ga-page-title">{session.user.role === 'SYSTEM_ADMIN' ? 'Assistance programs' : canManage ? 'Assistance program management' : 'Assistance program browser'}</h1><p className="ga-page-copy">{session.user.role === 'SYSTEM_ADMIN' ? 'Define eligibility, documents, grant values, and application periods before planning a distribution.' : canManage ? 'Maintain eligibility, documents, grant values, and application periods for assistance programs.' : 'Review published assistance program details and requirements.'}</p></div>{canManage && <div className="ga-page-actions"><button type="button" onClick={() => setImportOpen(true)} className="ga-btn-secondary">Import programs</button><button type="button" onClick={() => setProgramForm({ program: null })} className="ga-btn-primary">Create program</button></div>}</header>
       {!canRead ? <section className="ga-card mt-6 p-8 text-center" role="alert"><h2 className="ga-section-heading">Program access unavailable</h2><p className="mt-2 text-muted-copy">Your staff account is not authorized to view assistance programs.</p></section> : <>
         {session.user.role !== 'SYSTEM_ADMIN' && <section className="mt-6 rounded-xl border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy">{canManage ? <><strong className="text-ink">Publishing control:</strong> programs remain in draft until eligibility rules are complete and an authorized administrator or DSWD staff member activates them.</> : <><strong className="text-ink">Reference access:</strong> program details are read-only. Authorized administrators and DSWD staff manage rules, requirements, and publishing.</>}</section>}
-        <form onSubmit={applyFilters} className="ga-card mt-5 grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_13rem_auto] sm:p-5" aria-label="Program filters"><div><label htmlFor="program-search" className="ga-label">Search programs</label><input id="program-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} className="ga-input mt-2" placeholder="Name, code, or type" /></div><div><label htmlFor="program-status" className="ga-label">Program status</label><select id="program-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'Current programs'}</option>)}</select></div><button className="ga-btn-primary">Apply filters</button></form>
+        <form onSubmit={event => { event.preventDefault(); applyFilters({ search: draft.search.trim(), status: draft.status }) }} className="ga-card mt-5 grid items-end gap-3 p-4 sm:grid-cols-[minmax(0,1fr)_13rem_auto] sm:p-5" aria-label="Program filters">
+          <div><label htmlFor="program-search" className="ga-label">Search programs</label><input id="program-search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} className="ga-input mt-2" placeholder="Name, code, or type" /></div>
+          <div><label htmlFor="program-status" className="ga-label">Program status</label><select id="program-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'Current programs'}</option>)}</select></div>
+          <div className="flex flex-wrap gap-2"><button type="submit" className="ga-btn-primary">Apply filters</button>{(filters.search || filters.status) && <button type="button" onClick={() => applyFilters(defaultProgramFilters)} className="ga-btn-secondary">Clear filters</button>}</div>
+        </form>
         {isLoading ? <LoadingState /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-6" role="alert"><h2 className="font-extrabold">Programs could not be loaded</h2><p className="mt-2 text-sm text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setReload((value) => value + 1) }} className="ga-btn-primary mt-4">Try again</button></section> : <div className="mt-6 grid items-start gap-5 xl:grid-cols-[minmax(0,1.1fr)_minmax(26rem,0.9fr)]">
-          <section className="ga-card overflow-hidden"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 id="program-registry-heading" className="ga-section-heading scroll-mt-36">Program registry</h2><p className="mt-1 text-sm text-muted-copy">{data.pagination.total} matching {data.pagination.total === 1 ? 'program' : 'programs'}</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold">Page {data.pagination.page}</span></div>
+          <section className="ga-card overflow-hidden" aria-labelledby="program-registry-heading"><div className="flex items-center justify-between border-b border-line px-5 py-4"><div><h2 id="program-registry-heading" className="ga-section-heading scroll-mt-36">Program registry</h2><p className="mt-1 text-sm text-muted-copy">{data.pagination.total} matching {data.pagination.total === 1 ? 'program' : 'programs'}</p></div><span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-bold">Page {data.pagination.page}</span></div>
             {rows.length === 0 ? <div className="p-10 text-center"><span className="mx-auto grid size-12 place-items-center rounded-full bg-info-soft font-black text-brand-blue">0</span><h3 className="mt-4 font-extrabold">No programs found</h3><p className="mt-2 text-sm text-muted-copy">Adjust the search or status filter.</p></div> : <div className="divide-y divide-line">{rows.map((program) => <button key={program.programId} type="button" onClick={() => openProgram(program.programId)} aria-pressed={selectedId === program.programId} className={`block min-h-24 w-full cursor-pointer px-5 py-4 text-left transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-inset focus-visible:outline-brand-blue ${selectedId === program.programId ? 'bg-info-soft' : 'bg-white'}`}><div className="flex items-start justify-between gap-4"><div className="min-w-0"><p className="truncate font-extrabold text-ink">{program.programName}</p><p className="mt-1 text-sm font-semibold text-brand-blue">{program.programCode} · {humanize(program.programType)}</p></div><StatusBadge value={program.status} /></div><div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-muted-copy"><span>{programIntakeLabel(program)}</span><span>{programFundingLabel(program)}</span></div></button>)}</div>}
-            {data.pagination.totalPages > 1 && <div className="flex items-center justify-between border-t border-line px-5 py-4 text-sm"><span>Page {page} of {data.pagination.totalPages}</span><div className="flex gap-2"><button type="button" disabled={page === 1} onClick={() => { setIsLoading(true); setPage((value) => value - 1) }} className="ga-btn-secondary min-h-11 px-4 text-sm">Previous</button><button type="button" disabled={page === data.pagination.totalPages} onClick={() => { setIsLoading(true); setPage((value) => value + 1) }} className="ga-btn-secondary min-h-11 px-4 text-sm">Next</button></div></div>}
+            {data.pagination.totalPages > 1 && <div className="flex items-center justify-between border-t border-line px-5 py-4 text-sm"><span>Page {page} of {data.pagination.totalPages}</span><div className="flex gap-2"><button type="button" disabled={page === 1} onClick={() => changePage(page - 1)} className="ga-btn-secondary min-h-11 px-4 text-sm">Previous</button><button type="button" disabled={page === data.pagination.totalPages} onClick={() => changePage(page + 1)} className="ga-btn-secondary min-h-11 px-4 text-sm">Next</button></div></div>}
           </section>
           {selectedId && <a id="program-return" href="#program-registry-heading" className="-mb-3 inline-flex min-h-11 scroll-mt-36 items-center gap-2 self-start rounded-lg px-2 text-sm font-bold text-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue xl:hidden">Back to program registry</a>}
           <section ref={detailRef} tabIndex={-1} className="ga-card scroll-mt-36 overflow-hidden focus:outline-2 focus:outline-offset-2 focus:outline-brand-blue" aria-label="Selected program" aria-live="polite" aria-busy={isLoadingDetail}>{isLoadingDetail ? <div className="p-6" role="status"><span className="sr-only">Loading program details...</span><Skeleton className="h-7 w-3/4" /><Skeleton className="mt-5 h-32 w-full" /><Skeleton className="mt-4 h-44 w-full" /></div> : detailError ? <div className="p-5 sm:p-6" role="alert"><h2 className="ga-section-heading">Program details could not be loaded</h2><p className="mt-2 text-sm leading-6 text-copy">{detailError}</p><button type="button" onClick={() => setReload(value => value + 1)} className="ga-btn-primary mt-4">Try again</button></div> : !selected ? <div className="p-10 text-center"><h2 className="ga-section-heading">Select a program</h2><p className="mt-2 text-sm text-muted-copy">Choose a registry item to review its configuration.</p></div> : <>

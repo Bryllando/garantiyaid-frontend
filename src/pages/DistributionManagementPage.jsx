@@ -583,7 +583,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const eligibleRows = detail.eligible.enrollments
   const approvedInBarangay = detail.eligible.summary.approvedInBarangayCount
   const approvedEnrollmentsPath = selected && `/enrollments?${new URLSearchParams({ programId: selected.programId, barangayId: selected.barangayId, status: 'APPROVED' })}`
-  const programPath = selected && `/programs?${new URLSearchParams({ program: selected.programId, search: selected.program.programCode, status: selected.program.status })}`
+  const programPath = selected && `/programs?${new URLSearchParams({ program: selected.programId })}`
   const filtersActive = Object.values(filters).some(Boolean)
 
   return (
