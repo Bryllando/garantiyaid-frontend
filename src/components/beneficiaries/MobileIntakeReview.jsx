@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { getAuthErrorMessage, isSessionExpiredError, requestBurialReferral, requestBurialReferrals, reviewMobileBurialIntake } from '../../auth/staffAuth.js'
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
+import { programApplicationStatus } from '../../utils/programApplication.js'
 import BeneficiaryDocumentPreview from './BeneficiaryDocumentPreview.jsx'
 
 const detailNames = {
@@ -19,11 +20,14 @@ const correctionItems = intake => [
   ...(intake.details.program ? [['program', 'Requested program']] : []),
 ]
 
-export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showDetails = true }) {
+export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, onNavigate, showDetails = true }) {
   const [preview, setPreview] = useState(null)
   const [selfieExpired, setSelfieExpired] = useState(false)
   const availableSelfie = isAdmin && intake.selfieExpiresAt && !selfieExpired
   const faceLabel = labels[intake.faceCheck?.failureReason] ?? labels[intake.faceCheck?.result] ?? labels.NOT_CHECKED
+  const program = intake.details.program
+  const application = program?.application
+  const applicationPath = application?.enrollmentId ? `/enrollments?enrollment=${encodeURIComponent(application.enrollmentId)}` : ''
   const targets = intake.correction?.targets?.length
     ? correctionItems(intake).filter(([key]) => intake.correction.targets.includes(key))
     : []
@@ -42,10 +46,12 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showD
       <dl className="mt-3 grid gap-x-6 gap-y-3 sm:grid-cols-2">
         {Object.entries(detailNames).filter(([key]) => intake.details[key]).map(([key, label]) => <div key={key} className="min-w-0"><dt className="text-xs font-semibold text-muted-copy">{label}</dt><dd className="mt-1 break-words text-sm text-ink">{['birthDate', 'deathDate'].includes(key) ? intake.details[key].slice(0, 10) : intake.details[key]}</dd></div>)}
       </dl>
-      {intake.details.program && <div className="mt-4 border-t border-line pt-3 text-sm">
+      {program && <div className="mt-4 border-t border-line pt-3 text-sm">
         <p className="text-xs font-semibold text-muted-copy">Requested program</p>
-        <p className="mt-1 break-words font-semibold text-ink">{intake.details.program.programName}</p>
-        {intake.details.program.application?.message && <p className="mt-1 text-copy">{intake.details.program.application.message}</p>}
+        <p className="mt-1 break-words font-semibold text-ink">{program.programName}</p>
+        <p className="mt-1 text-copy">{programApplicationStatus(application?.status)}</p>
+        {application?.message && <p className="mt-1 text-muted-copy">{application.message}</p>}
+        {applicationPath && <a href={applicationPath} onClick={onNavigate ? event => { event.preventDefault(); onNavigate(applicationPath) } : undefined} className="ga-admin-link">View application</a>}
       </div>}
     </section>}
     <section className="overflow-hidden rounded-xl border border-line">

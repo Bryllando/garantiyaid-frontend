@@ -4,6 +4,7 @@ import { Icon } from '../ui/icon.jsx'
 import { SkeletonRows } from '../ui/skeleton.jsx'
 import { checkMobileIntakeFace, getAuthErrorMessage, isSessionExpiredError, requestBeneficiaryList, requestMobileAccount, requestMobileAccounts, requestMobileBurialIntakes, requestMobileIntake, reviewMobileAccount, reviewMobileIdentity } from '../../auth/staffAuth.js'
 import { BurialIntakeReview, IntakeCorrectionTargets, IntakeEvidence } from './MobileIntakeReview.jsx'
+import { registrationProgramSummary } from '../../utils/programApplication.js'
 
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
 const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
@@ -20,7 +21,7 @@ const faceCheckHelp = {
   UNAVAILABLE: 'Retry the face check. If it stays unavailable, ask the system administrator to check the face service.',
 }
 
-function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister }) {
+function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onOpenRecord, onRegister, onNavigate }) {
   const [search, setSearch] = useState(account.lastName)
   const [filters, setFilters] = useState({ search: account.lastName, page: 1 })
   const [results, setResults] = useState(null)
@@ -119,7 +120,8 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
         ...(decision.type === 'LINK' ? { beneficiaryId: decision.person.beneficiaryId, confirmedIdentity: true } : decision.type === 'RECOVERY' ? { beneficiaryId: decision.person.beneficiaryId } : {}),
       })
       setDecision(null)
-      onReviewed(decision.type === 'LINK' ? 'Mobile account linked to the existing beneficiary.' : decision.type === 'RECOVERY' ? 'Applicant referred to account recovery.' : 'Request returned for correction.', updated.status)
+      const linkResult = ['Mobile account linked to the existing beneficiary.', registrationProgramSummary(updated.registrationProgram)].filter(Boolean).join(' ')
+      onReviewed(decision.type === 'LINK' ? linkResult : decision.type === 'RECOVERY' ? 'Applicant referred to account recovery.' : 'Request returned for correction.', updated.status)
     } catch (failure) {
       if (isSessionExpiredError(failure)) onSessionExpired()
       else setDecisionError(`${getAuthErrorMessage(failure)} Close this confirmation and refresh the requests if the record changed.`)
@@ -136,7 +138,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       <h4 className="font-semibold">Waiting for photo ID and selfie</h4>
       <p className="mt-1">The beneficiary can open My requests in the mobile app, complete their registration, and tap Submit request. Reopen this request after they send it.</p>
     </div>}
-    {intake ? <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} /> : intakeId && !intakeError && <SkeletonRows label="Loading submitted evidence" rows={2} />}
+    {intake ? <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onNavigate={onNavigate} /> : intakeId && !intakeError && <SkeletonRows label="Loading submitted evidence" rows={2} />}
     {intakeError && <div className="rounded-lg bg-danger-soft p-3 text-sm text-brand-red"><p role="alert">{intakeError}</p>{!intake && <button type="button" className="ga-btn-secondary mt-3" onClick={() => { setIntakeError(''); setIntakeReload(value => value + 1) }}>Retry evidence</button>}</div>}
     {account.status !== 'PENDING' ? <div className="mt-5 rounded-lg border border-line p-4">
       <h4 className="font-semibold">{account.status === 'LINKED' ? 'Linked beneficiary record' : 'Correction requested'}</h4>
@@ -315,7 +317,7 @@ export default function MobileAccountRequestsDialog({ isAdmin, token, barangays,
       <div className="min-h-0 overflow-y-auto overscroll-contain">
         {detailError ? <div className="p-5"><p role="alert" className="text-sm text-brand-red">{detailError}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => { setDetailError(''); setDetailReload(value => value + 1) }}>Retry request</button></div> : !detail ? <SkeletonRows label="Loading request details" rows={3} /> : isBurial ?
           <BurialIntakeReview intake={detail} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onReviewed={reviewed} onNavigate={openPath} /> :
-          <LinkReview account={detail} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={reviewed} onOpenRecord={id => openPath('/beneficiaries?beneficiary=' + encodeURIComponent(id))} />}
+          <LinkReview account={detail} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} onRegister={onRegister} onReviewed={reviewed} onNavigate={openPath} onOpenRecord={id => openPath('/beneficiaries?beneficiary=' + encodeURIComponent(id))} />}
       </div>
     </> : <>
       <div className="flex shrink-0 flex-wrap items-end gap-3 border-b border-line bg-slate-50 px-4 py-3 sm:px-6">

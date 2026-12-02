@@ -1,5 +1,6 @@
 import { enrollmentLocation, readEnrollmentLocation } from '../utils/enrollmentLocation.js'
 import { philippineDate } from '../utils/philippineDate.js'
+import { registrationProgramSummary } from '../utils/programApplication.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
@@ -34,6 +35,7 @@ import {
   requestBeneficiaryList,
   requestPrograms,
   reviewBeneficiaryDocument,
+  restoreBeneficiary,
   submitEnrollment,
   updateBeneficiary,
   uploadBeneficiaryDocument,
@@ -203,8 +205,8 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const [error, setError] = useState('')
   const [reload, setReload] = useState(0)
   const [formState, setFormState] = useState(null)
-  const [archiveTarget, setArchiveTarget] = useState(null)
-  const [archiveError, setArchiveError] = useState('')
+  const [lifecycleTarget, setLifecycleTarget] = useState(null)
+  const [lifecycleError, setLifecycleError] = useState('')
   const [importOpen, setImportOpen] = useState(false)
   const [mobileRequestsOpen, setMobileRequestsOpen] = useState(false)
   const [mobileRequestCount, setMobileRequestCount] = useState(0)
@@ -233,6 +235,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const canManage = role === 'SYSTEM_ADMIN' || isFacilitator
   const canSubmit = canManage || role === 'DSWD_STAFF'
   const archived = selected?.status === 'ARCHIVED'
+  const restoring = lifecycleTarget?.status === 'ARCHIVED'
 
   function handleError(requestError) {
     if (isSessionExpiredError(requestError)) return onSessionExpired()
@@ -275,7 +278,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
 
   useEffect(() => {
     let active = true
-    Promise.all([requestBarangays(session.accessToken), requestPrograms(session.accessToken, { pageSize: 100, status: 'ACTIVE' })])
+    Promise.all([requestBarangays(session.accessToken), requestPrograms(session.accessToken, { pageSize: 100, acceptingApplications: 'true' })])
       .then(([barangayItems, programData]) => { if (active) { setBarangays(barangayItems); setPrograms(programData.programs) } })
       .catch((requestError) => {
         if (isSessionExpiredError(requestError)) return onSessionExpired()
@@ -349,16 +352,17 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
     requestAnimationFrame(() => document.getElementById('beneficiary-list-heading')?.focus())
   }
 
-  async function confirmArchive(reason) {
+  async function confirmLifecycleChange(reason) {
     try {
-      const removed = await archiveBeneficiary(session.accessToken, archiveTarget.beneficiaryId, reason)
-      setArchiveTarget(null)
-      setSelected(removed)
+      const change = restoring ? restoreBeneficiary : archiveBeneficiary
+      const updated = await change(session.accessToken, lifecycleTarget.beneficiaryId, reason)
+      setLifecycleTarget(null)
+      setSelected(updated)
       setReload(value => value + 1)
-      toast.success('Beneficiary removed from active records.')
+      toast.success(restoring ? 'Beneficiary restored to current records.' : 'Beneficiary removed from active records.')
     } catch (requestError) {
       if (isSessionExpiredError(requestError)) onSessionExpired()
-      setArchiveError(getAuthErrorMessage(requestError))
+      setLifecycleError(getAuthErrorMessage(requestError))
       throw requestError
     }
   }
@@ -375,7 +379,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
         })
         savedId = account.beneficiaryId
         closeMobileRequests()
-        toast.success('Beneficiary registered and mobile account linked.')
+        toast.success('Beneficiary registered and mobile account linked.', { description: registrationProgramSummary(account.registrationProgram) })
       } else {
         const saved = beneficiary
           ? await updateBeneficiary(session.accessToken, beneficiary.beneficiaryId, payload)
@@ -563,7 +567,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
                 <Icon name="mobile" className="mt-0.5 size-5 shrink-0 text-brand-blue" />
                 <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">Mobile account</h3><p className="mt-1 text-sm text-copy">{selected.mobileAccount?.status === 'LINKED' ? archived ? 'Mobile beneficiary access removed.' : 'Linked to this beneficiary record. Documents and applications use the same person ID.' : 'No mobile account linked.'}</p>
                 {archived && <p className="mt-2 text-sm text-copy [overflow-wrap:anywhere]"><strong>Removal reason</strong> {selected.archiveReason}</p>}</div>
-                {role === 'SYSTEM_ADMIN' && !archived && <button type="button" onClick={() => { setArchiveError(''); setArchiveTarget(selected) }} className="inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto"><Icon name="trash" className="size-4" />Remove beneficiary</button>}
+                {role === 'SYSTEM_ADMIN' && <button type="button" onClick={() => { setLifecycleError(''); setLifecycleTarget(selected) }} className={archived ? 'ga-btn-secondary w-full shrink-0 sm:w-auto' : 'inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto'}><Icon name={archived ? 'reset' : 'trash'} className="size-4" />{archived ? 'Restore beneficiary' : 'Remove beneficiary'}</button>}
               </section>
               <section aria-label="Location hierarchy" className="border-b border-line p-5"><dl className="grid gap-4 text-sm sm:grid-cols-3">{[['City', selected.barangay?.city], ['Barangay', selected.barangay?.barangayName], ['Sitio / Purok', selected.sitioPurok]].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-copy">{label}</dt><dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{value || 'Not recorded'}</dd></div>)}</dl>{needsLocationReview(selected) && <p className="mt-3 text-xs leading-5 text-brand-amber">Sitio / Purok needs location review. Its existing text is retained until staff confirm the area under this Barangay.</p>}</section>
               <BeneficiaryAssistanceProgress key={`${selected.beneficiaryId}:${reload}`} beneficiary={selected} token={session.accessToken} role={role} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />
@@ -612,7 +616,13 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       {canManage && (mobileRequestsOpen || mobileRequestId) && <MobileAccountRequestsDialog key={`mobile-requests:${mobileRequestId ?? 'inbox'}`} initialRequestId={mobileRequestId} initialRequestType={mobileRequestType} isAdmin={session.user.role === 'SYSTEM_ADMIN'} token={session.accessToken} barangays={barangays} onNavigate={onNavigate} onSessionExpired={onSessionExpired} onRegister={(mobileRequest, intake) => setFormState({ mobileRequest, intake })} onRefreshCount={refreshMobileRequestCount} onClose={() => { closeMobileRequests(); setReload(value => value + 1) }} />}
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
       {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} intake={formState.intake} token={session.accessToken} isAdmin={session.user.role === 'SYSTEM_ADMIN'} onSessionExpired={onSessionExpired} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
-      {archiveTarget && <ConfirmationDialog open destructive error={archiveError} title="Remove beneficiary?" actionLabel="Remove beneficiary" reasonLabel={archiveTarget.mobileAccount?.status === 'LINKED' ? 'Reason shown to the beneficiary' : 'Reason for removal'} reasonMaxLength={500} onConfirm={confirmArchive} onCancel={() => setArchiveTarget(null)} description={`Remove ${fullName(archiveTarget)} from active records. This ends mobile beneficiary access and revokes unused claim passes. Program records, payouts, and receipts remain available for staff review.${archiveTarget.mobileAccount?.status === 'LINKED' ? ' The person will see your reason in the mobile app.' : ''}`} />}
+      {lifecycleTarget && <ConfirmationDialog open destructive={!restoring} error={lifecycleError}
+        title={restoring ? 'Restore beneficiary?' : 'Remove beneficiary?'} actionLabel={restoring ? 'Restore beneficiary' : 'Remove beneficiary'}
+        reasonLabel={restoring ? 'Reason for restoration' : lifecycleTarget.mobileAccount?.status === 'LINKED' ? 'Reason shown to the beneficiary' : 'Reason for removal'}
+        reasonMaxLength={500} onConfirm={confirmLifecycleChange} onCancel={() => setLifecycleTarget(null)}
+        description={restoring
+          ? `Return ${fullName(lifecycleTarget)} to the beneficiary register with their previous status. Revoked QR passes require replacement after checking claim eligibility.`
+          : `Remove ${fullName(lifecycleTarget)} from active records. This ends mobile beneficiary access and revokes unused claim passes. Program records, payouts, and receipts remain available for staff review.${lifecycleTarget.mobileAccount?.status === 'LINKED' ? ' The person will see your reason in the mobile app.' : ''}`} />}
       {reviewDialog && <ConfirmationDialog open error={reviewError} title={reviewDialog.decision === 'ACCEPTED' ? 'Accept this document?' : 'Reject this document?'} description={reviewDialog.decision === 'ACCEPTED' ? 'The document will count toward the program requirements for this beneficiary.' : 'The facilitator will see your reason and must upload a corrected replacement.'} actionLabel={reviewDialog.decision === 'ACCEPTED' ? 'Accept document' : 'Reject document'} destructive={reviewDialog.decision === 'REJECTED'} reasonLabel={reviewDialog.decision === 'REJECTED' ? 'Correction reason' : undefined} onCancel={() => setReviewDialog(null)} onConfirm={reviewDocument} />}
       {previewDocument && <BeneficiaryDocumentPreview key={previewDocument.documentId} document={previewDocument} beneficiaryId={selectedId} token={session.accessToken} onSessionExpired={onSessionExpired} onClose={() => setPreviewDocument(null)} />}
       {removeDocument && <ConfirmationDialog open destructive title="Remove this upload?" actionLabel="Remove upload" error={removeError} description="This upload will leave the current document list and stop counting toward program requirements. The stored file and audit history are retained. Accepted documents and files attached to burial referrals cannot be removed here." onCancel={() => setRemoveDocument(null)} onConfirm={confirmDocumentRemoval}><div className="mt-4 flex items-start gap-3 rounded-lg border border-line bg-slate-50 p-4"><Icon name="reports" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><div className="min-w-0 text-sm leading-6"><p className="font-semibold [overflow-wrap:anywhere]">{removeDocument.documentName || humanize(removeDocument.documentType)}</p><p className="text-muted-copy [overflow-wrap:anywhere]">{removeDocument.originalFileName}</p></div></div></ConfirmationDialog>}

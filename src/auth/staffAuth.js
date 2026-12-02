@@ -774,6 +774,12 @@ export async function archiveBeneficiary(token, beneficiaryId, reason) {
   return data.beneficiary
 }
 
+export async function restoreBeneficiary(token, beneficiaryId, reason) {
+  const data = await requestJson(`/beneficiaries/${beneficiaryId}/restore`, { token, body: { reason } })
+  if (!data?.beneficiary) throw new Error('The server returned an unexpected beneficiary response.')
+  return data.beneficiary
+}
+
 export async function recordBiometricConsent(token, beneficiaryId, consent) {
   const data = await requestJson(`/beneficiaries/${beneficiaryId}/biometric-consents`, { token, body: consent })
   if (!data?.consent) throw new Error('The server returned an unexpected biometric-consent response.')
