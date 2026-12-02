@@ -9,7 +9,7 @@ const detailNames = {
   address: 'Complete address', sitioPurok: 'Sitio / Purok', contactNumber: 'Mobile number', email: 'Email address', philsysNumber: 'PhilSys number',
   deceasedName: 'Deceased person', deathDate: 'Date of death', relationship: 'Applicant’s relationship', purpose: 'Reason for assistance',
 }
-const labels = { NOT_CHECKED: 'Waiting for face check', MATCHED: 'Face matched', MISMATCH: 'Face did not match', UNAVAILABLE: 'Face check unavailable' }
+const labels = { NOT_CHECKED: 'Waiting for face check', MATCHED: 'Face matched', MISMATCH: 'Face check did not pass', UNAVAILABLE: 'Face check unavailable', FACE_MISMATCH: 'Face did not match', LIVENESS_NOT_CONFIRMED: 'Live selfie could not be verified' }
 const officeFields = { receivingOffice: 'Receiving office', receivingAddress: 'Receiving office address', sendingOffice: 'Sending office', signatoryName: 'Signatory name', signatoryPosition: 'Signatory position' }
 const documentLabel = file => file.documentName || file.documentType.toLowerCase().replaceAll('_', ' ')
 const correctionItems = intake => [
@@ -23,6 +23,7 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showD
   const [preview, setPreview] = useState(null)
   const [selfieExpired, setSelfieExpired] = useState(false)
   const availableSelfie = isAdmin && intake.selfieExpiresAt && !selfieExpired
+  const faceLabel = labels[intake.faceCheck?.failureReason] ?? labels[intake.faceCheck?.result] ?? labels.NOT_CHECKED
   const targets = intake.correction?.targets?.length
     ? correctionItems(intake).filter(([key]) => intake.correction.targets.includes(key))
     : []
@@ -51,7 +52,7 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, showD
       <h4 className="border-b border-line bg-slate-50 px-4 py-3 font-semibold text-ink sm:px-5">Documents</h4>
       <ul className="divide-y divide-line">{intake.files.map(file => <li key={file.fileId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="text-sm font-semibold capitalize text-ink">{file.isPhotoId ? 'Photo ID' : documentLabel(file)}</p><p className="break-all text-xs text-muted-copy">{file.originalFileName}</p></div><button type="button" className="ga-btn-secondary" onClick={() => setPreview({ ...file, documentId: file.fileId, reviewStatus: 'SUBMITTED' })}>Preview</button></li>)}</ul>
     </section>
-    {intake.kind === 'REGISTRATION' && <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line p-4 sm:p-5"><div><h4 className="font-semibold text-ink">Face verification</h4><p className="mt-1 text-sm text-copy">{labels[intake.faceCheck?.result] ?? labels.NOT_CHECKED}{intake.faceCheck?.result !== 'NOT_CHECKED' && intake.faceCheck?.source && ` · ${intake.faceCheck.source === 'EXISTING_FACE' ? 'Existing face reference' : 'Photo ID'}`}</p></div>{availableSelfie && <button type="button" className="ga-btn-secondary" onClick={() => setPreview({ originalFileName: 'Submitted selfie', documentType: 'SELFIE', reviewStatus: 'PRIVATE' })}>Preview selfie</button>}</section>}
+    {intake.kind === 'REGISTRATION' && <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line p-4 sm:p-5"><div><h4 className="font-semibold text-ink">Face verification</h4><p className="mt-1 text-sm text-copy">{faceLabel}{intake.faceCheck?.result !== 'NOT_CHECKED' && intake.faceCheck?.source && ` · ${intake.faceCheck.source === 'EXISTING_FACE' ? 'Existing face reference' : 'Photo ID'}`}</p></div>{availableSelfie && <button type="button" className="ga-btn-secondary" onClick={() => setPreview({ originalFileName: 'Submitted selfie', documentType: 'SELFIE', reviewStatus: 'PRIVATE' })}>Preview selfie</button>}</section>}
     {intake.correction?.note && <section className="rounded-xl border border-line p-4 text-sm text-copy">
       <h4 className="font-semibold text-ink">Correction requested</h4>
       <p className="mt-1 whitespace-pre-wrap break-words">{intake.correction.note}</p>

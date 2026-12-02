@@ -11,7 +11,9 @@ const submissionDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', t
 const normalizedName = person => fullName(person).trim().toLowerCase().replace(/\s+/g, ' ')
 const birthDateKey = person => person.birthDate.slice(0, 10)
 const faceCheckHelp = {
-  MISMATCH: 'The selfie did not pass the face check. Request a new live selfie or a correction to the identity evidence.',
+  MISMATCH: 'The face check did not pass. Review the submitted identity evidence or request a new selfie.',
+  FACE_MISMATCH: 'The selfie did not match the reference. Review the submitted identity evidence and request a correction if needed.',
+  LIVENESS_NOT_CONFIRMED: 'The face service could not verify that the selfie was live. Request a new selfie taken directly in the mobile app.',
   PROCESSOR_TIMEOUT: 'The face service took too long. Retry the face check with the same evidence.',
   PHOTO_ID_UNREADABLE: 'The photo ID could not be checked. Request a clear image of the portrait side.',
   SELFIE_UNREADABLE: 'The selfie could not be checked. Request a new live selfie with one clear face.',
@@ -37,6 +39,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const currentTarget = selected?.beneficiaryId ?? null
   const targetCheck = intake?.faceCheck?.beneficiaryId === currentTarget ? intake?.faceCheck : null
   const faceReady = !account.awaitingEvidence && (!intakeId || targetCheck?.result === 'MATCHED')
+  const needsSelfie = ['LIVENESS_NOT_CONFIRMED', 'SELFIE_UNREADABLE'].includes(targetCheck?.failureReason)
   const searchReady = results && !loading && !error && search.trim() === filters.search
   const selectedIsLinked = selected?.mobileAccount?.status === 'LINKED'
   const exactLinkedMatch = !selected && !loading && !error && results?.beneficiaries.some(person => (
@@ -159,7 +162,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       </div>}
       </section>
       <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
-        <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets([]); setDecision({ type: 'REJECT' }) }}>Request correction</button>
+        <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets(needsSelfie ? ['selfie'] : []); setDecision({ type: 'REJECT' }) }}>{needsSelfie ? 'Request new selfie' : 'Request correction'}</button>
         {selected && !selectedIsLinked && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>}
         {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
       </div>
