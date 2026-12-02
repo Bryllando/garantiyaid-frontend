@@ -11,6 +11,12 @@ const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', ti
 const submissionDate = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
 const normalizedName = person => fullName(person).trim().toLowerCase().replace(/\s+/g, ' ')
 const birthDateKey = person => person.birthDate.slice(0, 10)
+const identityStatusLabels = {
+  MATCHED: 'Identity awaiting approval', APPROVED: 'Identity approved', CORRECTION: 'Identity correction requested',
+}
+const photoIdReviewLabels = {
+  SUBMITTED: 'Awaiting document review', ACCEPTED: 'Accepted', REJECTED: 'Rejected', REMOVED: 'Removed',
+}
 const faceCheckHelp = {
   MISMATCH: 'The face check did not pass. Review the submitted identity evidence or request a new selfie.',
   FACE_MISMATCH: 'The selfie did not match the reference. Review the submitted identity evidence and request a correction if needed.',
@@ -57,6 +63,7 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const identityEvidence = account.identityEvidence
   const identityDocument = identityEvidence?.document
   const reviewIdentityPath = identityDocument && `/beneficiaries?beneficiary=${encodeURIComponent(account.beneficiaryId)}&identityDocument=${encodeURIComponent(identityDocument.documentId)}&identityRequest=${encodeURIComponent(account.accountId)}#identity-photo-document`
+  const pickupProfilePath = `/biometrics?beneficiary=${encodeURIComponent(account.beneficiaryId)}`
 
   useEffect(() => {
     if (!intakeId) return
@@ -148,12 +155,15 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
     {account.status !== 'PENDING' ? <div className="mt-5 rounded-lg border border-line p-4">
       <h4 className="font-semibold">{account.status === 'LINKED' ? 'Linked beneficiary record' : account.intakes?.some(item => item.status === 'COMPLETED') ? 'Account recovery completed' : 'Correction requested'}</h4>
       {account.beneficiary && <><p className="mt-2 text-sm">{fullName(account.beneficiary)} · {date(account.beneficiary.birthDate)}</p><button type="button" className="ga-btn-secondary mt-3" onClick={() => onOpenRecord(account.beneficiaryId)}>Open beneficiary record<Icon name="arrowRight" className="size-4" /></button></>}
-      {account.status === 'LINKED' && <section className="mt-4 rounded-lg border border-line bg-slate-50 p-4" aria-label="Mobile identity review">
-        <h4 className="font-semibold">{account.identityStatus === 'MATCHED' ? 'Identity awaiting approval' : account.identityStatus === 'APPROVED' ? 'Identity approved' : account.identityStatus === 'CORRECTION' ? 'Identity correction requested' : 'Waiting for mobile identity check'}</h4>
-        {['MATCHED', 'APPROVED'].includes(account.identityStatus) && <p className="mt-2 text-sm text-copy">Saved face check · Selfie matched the selected photo ID.</p>}
+      {account.status === 'LINKED' && <><section className="mt-4 rounded-lg border border-line bg-slate-50 p-4" aria-label="Identity approval">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h4 className="font-semibold">Identity approval</h4>
+          <p className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${account.identityStatus === 'APPROVED' ? 'ga-status-success' : 'ga-status-warning'}`}>{identityStatusLabels[account.identityStatus] ?? 'Waiting for mobile identity check'}</p>
+        </div>
+        {['MATCHED', 'APPROVED'].includes(account.identityStatus) && <p className="mt-2 text-sm text-copy">The saved identity check matched the selfie to the photo ID below.</p>}
         {account.identityStatus === 'CORRECTION' && account.identityNote && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-copy">{account.identityNote}</p>}
         {identityDocument ? <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-white p-3">
-          <div className="min-w-0"><p className="text-xs font-semibold text-muted-copy">Photo ID used for the check</p><p className="mt-1 break-all text-sm font-semibold">{identityDocument.originalFileName}</p><p className="mt-1 text-sm text-copy">{identityDocument.reviewStatus === 'SUBMITTED' ? 'Awaiting document review' : identityDocument.reviewStatus.toLowerCase().replaceAll('_', ' ')}</p></div>
+          <div className="min-w-0"><p className="text-xs font-semibold text-muted-copy">Photo ID used for the identity check</p><p className="mt-1 break-all text-sm font-semibold">{identityDocument.originalFileName}</p><p className="mt-1 text-sm text-copy">{photoIdReviewLabels[identityDocument.reviewStatus] ?? 'Document status unavailable'}</p></div>
           {identityDocument.reviewStatus !== 'REMOVED' && <a className="ga-btn-secondary" href={reviewIdentityPath} onClick={event => { event.preventDefault(); onNavigate(reviewIdentityPath) }}>Review this photo ID<Icon name="arrowRight" className="size-4" /></a>}
         </div> : account.identityStatus === 'MATCHED' && <p className="mt-2 text-sm text-brand-red">The photo ID used for this match is unavailable.</p>}
         {account.identityStatus === 'MATCHED' && <div className="mt-3 space-y-3">
@@ -163,7 +173,11 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
             <button type="button" className="ga-btn-secondary" onClick={() => setDecision({ type: 'RETURN' })}>Return for correction</button>
           </div>}
         </div>}
-      </section>}
+      </section>
+      <section className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line p-4" aria-label="Pickup face profile">
+        <div><h4 className="font-semibold">Pickup face profile</h4><p className="mt-1 text-sm text-copy">Review consent and face enrollment for events that use a live face check.</p></div>
+        <a className="ga-btn-secondary" href={pickupProfilePath} onClick={event => { event.preventDefault(); onNavigate(pickupProfilePath) }}>Open pickup face profile<Icon name="arrowRight" className="size-4" /></a>
+      </section></>}
       {account.reviewNote && account.reviewNote !== intake?.correction?.note && <p className="mt-3 whitespace-pre-wrap break-words text-sm leading-6 text-copy">{account.reviewNote}</p>}
     </div> : <>
       <section className="rounded-xl border border-line px-4 py-4 sm:p-5" aria-label="Record match">

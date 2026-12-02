@@ -23,6 +23,8 @@ const correctionItems = intake => [
 export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, onNavigate, showDetails = true }) {
   const [preview, setPreview] = useState(null)
   const [selfieExpired, setSelfieExpired] = useState(false)
+  const registration = intake.kind === 'REGISTRATION'
+  const DocumentsHeading = registration ? 'h5' : 'h4'
   const availableSelfie = isAdmin && intake.selfieExpiresAt && !selfieExpired
   const faceLabel = labels[intake.faceCheck?.failureReason] ?? labels[intake.faceCheck?.result] ?? labels.NOT_CHECKED
   const program = intake.details.program
@@ -54,11 +56,17 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, onNav
         {applicationPath && <a href={applicationPath} onClick={onNavigate ? event => { event.preventDefault(); onNavigate(applicationPath) } : undefined} className="ga-admin-link">View application</a>}
       </div>}
     </section>}
-    <section className="overflow-hidden rounded-xl border border-line">
-      <h4 className="border-b border-line bg-slate-50 px-4 py-3 font-semibold text-ink sm:px-5">Documents</h4>
-      <ul className="divide-y divide-line">{intake.files.map(file => <li key={file.fileId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="text-sm font-semibold capitalize text-ink">{file.isPhotoId ? 'Photo ID' : documentLabel(file)}</p><p className="break-all text-xs text-muted-copy">{file.originalFileName}</p></div><button type="button" className="ga-btn-secondary" onClick={() => setPreview({ ...file, documentId: file.fileId, reviewStatus: 'SUBMITTED' })}>Preview</button></li>)}</ul>
+    <section aria-label={registration ? 'Registration evidence' : 'Documents'} className="overflow-hidden rounded-xl border border-line">
+      {registration && <h4 className="border-b border-line bg-slate-50 px-4 py-3 font-semibold text-ink sm:px-5">Registration evidence</h4>}
+      <DocumentsHeading className="px-4 pt-4 text-sm font-semibold text-ink sm:px-5">{registration ? 'Submitted documents' : 'Documents'}</DocumentsHeading>
+      {intake.files.length ? <ul className="divide-y divide-line">{intake.files.map(file => <li key={file.fileId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-5"><div className="min-w-0"><p className="text-sm font-semibold text-ink">{file.isPhotoId ? 'Photo ID' : documentLabel(file)}</p><p className="break-all text-xs text-muted-copy">{file.originalFileName}</p></div><button type="button" className="ga-btn-secondary" onClick={() => setPreview({ ...file, documentId: file.fileId, reviewStatus: 'SUBMITTED' })}>{file.isPhotoId ? 'Preview photo ID' : 'Preview document'}</button></li>)}</ul> : <p className="px-4 py-3 text-sm text-copy sm:px-5">No documents submitted.</p>}
+      {registration && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-4 sm:px-5">
+        <div className="min-w-0"><h5 className="text-sm font-semibold text-ink">Live selfie and face check</h5><p className="mt-1 text-sm text-copy">{faceLabel}{intake.faceCheck?.result !== 'NOT_CHECKED' && intake.faceCheck?.source && ` · ${intake.faceCheck.source === 'EXISTING_FACE' ? 'Existing face reference' : 'Photo ID'}`}</p>
+          {!availableSelfie && <p className="mt-1 text-sm text-muted-copy">{intake.selfieExpiresAt && !isAdmin ? 'Only System Admins can preview the registration selfie.' : 'Selfie preview unavailable.'}</p>}
+        </div>
+        {availableSelfie && <button type="button" className="ga-btn-secondary" onClick={() => setPreview({ originalFileName: 'Submitted selfie', documentType: 'SELFIE', reviewStatus: 'PRIVATE' })}>Preview selfie</button>}
+      </div>}
     </section>
-    {intake.kind === 'REGISTRATION' && <section className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line p-4 sm:p-5"><div><h4 className="font-semibold text-ink">Face verification</h4><p className="mt-1 text-sm text-copy">{faceLabel}{intake.faceCheck?.result !== 'NOT_CHECKED' && intake.faceCheck?.source && ` · ${intake.faceCheck.source === 'EXISTING_FACE' ? 'Existing face reference' : 'Photo ID'}`}</p></div>{availableSelfie && <button type="button" className="ga-btn-secondary" onClick={() => setPreview({ originalFileName: 'Submitted selfie', documentType: 'SELFIE', reviewStatus: 'PRIVATE' })}>Preview selfie</button>}</section>}
     {intake.correction?.note && <section className="rounded-xl border border-line p-4 text-sm text-copy">
       <h4 className="font-semibold text-ink">Correction requested</h4>
       <p className="mt-1 whitespace-pre-wrap break-words">{intake.correction.note}</p>

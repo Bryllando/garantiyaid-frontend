@@ -8,6 +8,7 @@ import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { manualVerificationAllowed, eventVerificationLabel } from '../utils/claimVerification.js'
+import PickupIdentityChecks from '../components/claims/PickupIdentityChecks.jsx'
 import {
   cancelDistributionSchedule,
   generateDistributionSchedules,
@@ -988,15 +989,17 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
   const handheldRequestedRef = useRef(false)
   const duplicateError = ['QR_TOKEN_ALREADY_USED', 'DUPLICATE_CLAIM'].includes(error?.code)
   const biometricRequired = error?.code === 'BIOMETRIC_REQUIRED_BEFORE_QR'
+  const pendingFace = error?.code === 'QR_FACE_CHECK_PENDING'
   const cashPickup = distribution?.deliveryMode === 'PHYSICAL_CASH'
   const errorClaimHref = error?.claimId ? `/claim-accountability?${new URLSearchParams({ distribution: distribution.distributionId, claim: error.claimId })}` : ''
   const isAdmin = role === 'SYSTEM_ADMIN'
   const isFacilitator = role === 'BARANGAY_FACILITATOR'
   const faceVerificationPath = `/biometrics?${new URLSearchParams({
     view: 'verify', distribution: distribution.distributionId,
-    ...(biometricRequired && error.beneficiaryId ? { beneficiary: error.beneficiaryId } : {}),
+    ...(error?.beneficiaryId ? { beneficiary: error.beneficiaryId } : {}),
   })}`
   const needsBiometric = result?.nextRequiredVerification === 'BIOMETRIC'
+  const previewNeedsFace = preview?.nextRequiredVerification === 'BIOMETRIC'
   const claim = result?.claim
   const currentStep = result ? 3 : preview ? 2 : 1
   const busy = isPreviewing || isVerifying
@@ -1046,9 +1049,9 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
             {distribution.verificationRequirement === 'QR_OR_BIOMETRIC' && <div className="mt-4 border-l-2 border-brand-blue bg-info-soft p-4 text-sm leading-6"><p>QR or live face match is enough for this event. Beneficiaries present their pass from the mobile app.</p>{!isAdmin && !result && <button type="button" disabled={busy} onClick={() => onNavigate(`/biometrics?view=verify&distribution=${encodeURIComponent(distribution.distributionId)}${preview?.beneficiary ? `&beneficiary=${encodeURIComponent(preview.beneficiary.beneficiaryId)}` : ''}`)} className="ga-btn-secondary mt-3"><Icon name="biometrics" className="size-4" />Use face match instead</button>}</div>}
 
             {distribution.verificationRequirement === 'QR_AND_BIOMETRIC' && !result && !preview && <div className="mt-4 border-l-2 border-brand-blue bg-info-soft p-4 text-sm leading-6">
-              <p>Complete live face verification first, then scan the beneficiary’s QR credential.</p>
+              <p>Save the beneficiary’s QR check, then complete a live face check before releasing assistance.</p>
               {isAdmin ? <p className="mt-1">Ask DSWD Staff or the assigned Barangay Facilitator to complete the face check.</p>
-                : <button type="button" disabled={busy} onClick={() => onNavigate(faceVerificationPath)} className="ga-btn-secondary mt-3"><Icon name="biometrics" className="size-4" />Go to face verification</button>}
+                : <button type="button" disabled={busy} onClick={() => onNavigate(faceVerificationPath)} className="ga-btn-secondary mt-3"><Icon name="biometrics" className="size-4" />Open live face verification</button>}
             </div>}
             {!isAdmin && manualVerificationAllowed(distribution) && !result && !preview && <button type="button" disabled={busy} onClick={() => onNavigate(`/manual-verification?distribution=${encodeURIComponent(distribution.distributionId)}`)} className="ga-btn-secondary mt-4">Use permitted manual identity review</button>}
 
@@ -1075,7 +1078,12 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
               {qrToken && !preview && !result && <button type="submit" disabled={busy} className="ga-btn-secondary mt-3 w-full">{isPreviewing ? <LoadingLabel>Checking credential...</LoadingLabel> : 'Review detected QR'}</button>}
               </>}
 
-              {error && <div id="qr-token-error" role="alert" className={`mt-4 rounded-lg border p-4 ${duplicateError ? 'border-red-200 bg-danger-soft' : 'border-amber-200 bg-warning-soft'}`}><p className={`font-bold ${duplicateError ? 'text-brand-red' : 'text-brand-amber'}`}>{error.code === 'QR_TOKEN_ALREADY_USED' ? 'Claim already verified' : duplicateError ? 'Possible duplicate claim' : error.retryable ? 'Verification not confirmed' : biometricRequired ? 'Face verification required' : 'Credential not accepted'}</p><p className="mt-1 text-sm leading-6 text-copy">{error.message}</p><p className="mt-2 text-xs text-muted-copy">{error.retryable ? 'Retry the confirmation using the review shown here. The same confirmation will be reused.' : duplicateError ? 'Open the existing claim to check completed verification, release, and any review hold. Do not scan again to create another claim.' : biometricRequired ? 'Scan the same QR again after face verification.' : 'Check the selected event and use the beneficiary’s current QR credential. Used or expired credentials cannot be accepted.'}</p>{errorClaimHref && <a href={errorClaimHref} onClick={(event) => { event.preventDefault(); onNavigate(errorClaimHref) }} className="ga-admin-link mt-3 inline-flex min-h-11 items-center">Review existing claim</a>}</div>}
+              {error && <div id="qr-token-error" role="alert" className={`mt-4 rounded-lg border p-4 ${duplicateError ? 'border-red-200 bg-danger-soft' : 'border-amber-200 bg-warning-soft'}`}>
+                <p className={`font-bold ${duplicateError ? 'text-brand-red' : 'text-brand-amber'}`}>{pendingFace ? 'Live face check required' : error.code === 'QR_TOKEN_ALREADY_USED' ? 'Claim already verified' : duplicateError ? 'Possible duplicate claim' : error.retryable ? 'Verification not confirmed' : biometricRequired ? 'Face verification required' : 'Credential not accepted'}</p>
+                <p className="mt-1 text-sm leading-6 text-copy">{error.message}</p>
+                {!pendingFace && <p className="mt-2 text-xs text-muted-copy">{error.retryable ? 'Retry the confirmation using the review shown here. The same confirmation will be reused.' : duplicateError ? 'Open the existing claim to check completed verification, release, and any review hold. Do not scan again to create another claim.' : biometricRequired ? 'Scan the same QR again after face verification.' : 'Check the selected event and use the beneficiary’s current QR credential. Used or expired credentials cannot be accepted.'}</p>}
+                {pendingFace && !isAdmin ? <button type="button" onClick={() => onNavigate(faceVerificationPath)} className="ga-btn-secondary mt-3">Continue to live face check</button> : errorClaimHref && <a href={errorClaimHref} onClick={(event) => { event.preventDefault(); onNavigate(errorClaimHref) }} className="ga-admin-link mt-3 inline-flex min-h-11 items-center">Review existing claim</a>}
+              </div>}
             </form>
 
             {!isAdmin && <details className="mt-5 rounded-xl border border-line bg-slate-50 p-4 text-sm">
@@ -1091,11 +1099,12 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
               <span aria-hidden="true" className={`grid size-12 place-items-center rounded-full text-white ${result.verificationComplete ? 'bg-brand-green' : 'bg-brand-amber'}`}><Icon name={result.verificationComplete ? 'check' : 'info'} className="size-6" strokeWidth={2.5} /></span>
               <p className="mt-4 text-xs font-bold uppercase tracking-[0.1em] text-muted-copy">Verification recorded</p>
               {result.walletTransactionCreated && <p role="status" className="mt-2 font-bold">{cashPickup ? 'Cash pickup credit recorded' : 'Simulated wallet credit recorded'} · {result.ledgerReference}</p>}
-              <h2 className="mt-1 text-xl font-bold text-ink">{result.verificationComplete ? 'Claim verification complete' : 'QR accepted — biometric required'}</h2>
+              <h2 className="mt-1 text-xl font-bold text-ink">{result.verificationComplete ? 'Claim verification complete' : 'QR saved. Live face check required.'}</h2>
+              <PickupIdentityChecks claim={claim} distribution={distribution} />
               <p className="mt-2 text-sm leading-6 text-copy">{result.walletTransactionCreated ? cashPickup ? 'The beneficiary can see the credit in My Assistance. Barangay staff record the cash handover at the pickup counter.' : 'The beneficiary can see the simulated credit in My Assistance.' : result.verificationComplete ? distribution.deliveryMode === 'PHYSICAL_GOODS' ? 'The assigned Barangay Facilitator records the goods handover.' : cashPickup ? 'DSWD records the approved cash credit. The assigned Barangay Facilitator then confirms the cash handover.' : 'DSWD records the simulated wallet credit.' : 'Next: DSWD or the assigned Barangay Facilitator completes the live face check. The claim remains pending until all identity checks pass.'}</p>
               <dl className="mt-5 space-y-3 border-t border-current/10 pt-4 text-sm"><div className="flex justify-between gap-4"><dt className="text-muted-copy">Beneficiary</dt><dd className="text-right font-bold text-ink">{beneficiaryName(claim?.beneficiary) || 'Verified beneficiary'}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Queue number</dt><dd className="font-bold tabular-nums text-ink">{claim?.schedule?.queueNumber ? `#${claim.schedule.queueNumber}` : 'Recorded'}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Claim status</dt><dd className="font-bold text-ink">{humanize(claim?.claimStatus)}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Claim reference</dt><dd className="max-w-48 truncate font-mono text-xs font-bold text-ink" title={claim?.claimId}>{claim?.claimId}</dd></div></dl>
               {needsBiometric && !isAdmin
-                ? <button type="button" onClick={() => onNavigate(`/biometrics?view=verify&distribution=${encodeURIComponent(claim.distributionId)}&beneficiary=${encodeURIComponent(claim.beneficiaryId)}`)} className="ga-btn-primary mt-5 w-full">Continue to biometric <Icon name="arrowRight" /></button>
+                ? <button type="button" onClick={() => onNavigate(`/biometrics?view=verify&distribution=${encodeURIComponent(claim.distributionId)}&beneficiary=${encodeURIComponent(claim.beneficiaryId)}`)} className="ga-btn-primary mt-5 w-full">Continue to live face check <Icon name="arrowRight" /></button>
                 : <button type="button" onClick={() => onNavigate(`/claim-accountability?distribution=${encodeURIComponent(distribution.distributionId)}&claim=${encodeURIComponent(claim.claimId)}`)} className="ga-btn-primary mt-5 w-full">{isFacilitator && result.verificationComplete && (distribution.deliveryMode === 'PHYSICAL_GOODS' || claim.cashCreditRecorded) ? 'Continue to physical handover' : 'View claim record'}<Icon name="arrowRight" /></button>}
               <button type="button" onClick={onReset} className="ga-btn-secondary mt-3 w-full">{isAdmin ? 'Check another QR claim' : 'Scan next beneficiary'}</button>
             </section>
@@ -1114,10 +1123,10 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
                 <div className="flex justify-between gap-4 py-3"><dt className="text-muted-copy">Queue number</dt><dd className="font-bold tabular-nums text-ink">#{preview.schedule.queueNumber}</dd></div>
                 <div className="flex justify-between gap-4 py-3"><dt className="text-muted-copy">Service area</dt><dd className="text-right font-bold text-ink">{preview.beneficiary.sitioPurok || preview.beneficiary.barangay?.barangayName || 'Assigned barangay'}</dd></div>
                 <div className="flex justify-between gap-4 py-3"><dt className="text-muted-copy">Session</dt><dd className="text-right font-bold text-ink">{preview.schedule.slot?.sessionLabel || 'Scheduled session'}</dd></div>
-                <div className="flex justify-between gap-4 py-3"><dt className="text-muted-copy">Next requirement</dt><dd className="text-right font-bold text-ink">{preview.nextRequiredVerification ? humanize(preview.nextRequiredVerification) : 'None'}</dd></div>
+                <div className="flex justify-between gap-4 py-3"><dt className="text-muted-copy">Remaining after QR confirmation</dt><dd className="text-right font-bold text-ink">{previewNeedsFace ? 'Live face check' : 'No further identity checks'}</dd></div>
               </dl>
               <p className="mt-4 flex gap-3 rounded-lg border border-emerald-200 bg-success-soft p-4 text-sm leading-6 text-copy"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-brand-green" /><span>No queue or claim record has changed yet. Confirmation is required.</span></p>
-              <div className="mt-5 grid gap-3 sm:grid-cols-2"><button type="button" disabled={isVerifying} onClick={onReset} className="ga-btn-secondary">Use a different QR</button><button ref={confirmRef} type="button" disabled={isVerifying} onClick={onConfirm} className="ga-btn-primary">{isVerifying ? <LoadingLabel>Recording verification...</LoadingLabel> : <><Icon name="check" /> {isAdmin ? 'Confirm QR validation' : role === 'DSWD_STAFF' && preview.amount != null ? 'Confirm and authorize credit' : preview.checksInBeneficiary ? 'Confirm check-in' : 'Confirm QR verification'}</>}</button></div>
+              <div className="mt-5 grid gap-3 sm:grid-cols-2"><button type="button" disabled={isVerifying} onClick={onReset} className="ga-btn-secondary">Use a different QR</button><button ref={confirmRef} type="button" disabled={isVerifying} onClick={onConfirm} className="ga-btn-primary">{isVerifying ? <LoadingLabel>Recording verification...</LoadingLabel> : <><Icon name="check" /> {previewNeedsFace ? 'Save QR check' : isAdmin ? 'Confirm QR validation' : role === 'DSWD_STAFF' && preview.amount != null ? 'Confirm and authorize credit' : preview.checksInBeneficiary ? 'Confirm check-in' : 'Confirm QR verification'}</>}</button></div>
             </section>
           ) : isPreviewing ? (
             <section className="ga-card p-6" role="status">
