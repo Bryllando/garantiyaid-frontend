@@ -39,7 +39,10 @@ import {
   updateDistributionSlotCapacity,
 } from '../auth/staffAuth.js'
 
-const statuses = ['', 'DRAFT', 'OPEN', 'CLOSED', 'CANCELLED']
+const statusOptions = [
+  ['', 'Draft and open'], ['DRAFT', 'Draft'], ['OPEN', 'Open'], ['CLOSED', 'Closed'],
+  ['RECENTLY_CLOSED', 'Recently closed · Last 30 days'], ['CANCELLED', 'Cancelled'],
+]
 const verificationGuides = {
   MANUAL: {
     scenario: 'Authorized staff review the scheduled beneficiary using the office-approved basis, then collect acknowledgment/signature.',
@@ -78,6 +81,7 @@ const newDeliveryModes = [
 ]
 const emptyDetail = { slots: { slots: [], summary: { matchingSlotCount: 0, matchingCapacity: 0, sessionCount: 0 } }, allocations: { allocations: [], summary: { countsByStatus: {}, totalAmount: '0' } }, schedules: { schedules: [], summary: { countsByStatus: {}, matchingScheduleCount: 0 } }, eligible: { enrollments: [], pagination: { total: 0 }, allocationAmount: null, summary: { serviceAreas: [], unspecifiedServiceAreaCount: 0 } }, qrEligible: { schedules: [], summary: { qrEligibleScheduleCount: 0 } }, qrTokens: { qrTokens: [], summary: { matchingTokenCount: 0 } } }
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
+const closureFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const timeFormatter = new Intl.DateTimeFormat('en-PH', { hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
 const moneyFormatter = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const humanize = (value = '') => value.replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, (letter) => letter.toUpperCase())
@@ -359,7 +363,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const [draft, setDraft] = useState(() => {
     const params = new URLSearchParams(window.location.search)
     const status = params.get('status')
-    return { status: statuses.includes(status) ? status : '', programId: initialProgramId, barangayId: params.get('barangayId') || '' }
+    return { status: statusOptions.some(([value]) => value === status) ? status : '', programId: initialProgramId, barangayId: params.get('barangayId') || '' }
   })
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(1)
@@ -382,7 +386,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const [capacitySlot, setCapacitySlot] = useState(null)
   const [activeStage, setActiveStage] = useState('sessions')
   const [actionFeedback, setActionFeedback] = useState(null)
-  const [cancelledEvent, setCancelledEvent] = useState(null)
+  const [finishedEvent, setFinishedEvent] = useState(null)
   const authorized = session.user.role === 'SYSTEM_ADMIN'
   const detailMotionRef = useMotionEntry(`${selectedId}:${activeStage}:${reload}`)
 
@@ -434,7 +438,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   useEffect(() => {
     if (!authorized) return undefined
     let active = true
-    requestDistributionList(session.accessToken, { page, pageSize: 20, ...filters, excludeCancelled: filters.status ? undefined : true })
+    requestDistributionList(session.accessToken, { page, pageSize: 20, ...filters, currentOnly: filters.status ? undefined : true })
       .then((result) => { if (active) { const linked = linkedEventRef.current; linkedEventRef.current = ''; setData(result); setError(''); if (!result.distributions.length && !linked) { setSelected(null); setDetail(emptyDetail); setIsLoadingDetail(false) } setSelectedId((current) => linked || (result.distributions.some((item) => item.distributionId === current) ? current : result.distributions[0]?.distributionId || '')) } })
       .catch((requestError) => { if (active) { if (isSessionExpiredError(requestError)) return onSessionExpired(); setError(getAuthErrorMessage(requestError)) } })
       .finally(() => { if (active) setIsLoading(false) })
@@ -490,13 +494,13 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     setFilters({ ...nextFilters })
     setPage(1)
     setIsLoading(true)
-    setCancelledEvent(null)
+    setFinishedEvent(null)
   }
 
-  function viewCancelledEvent() {
-    linkedEventRef.current = cancelledEvent.distributionId
-    selectEvent(cancelledEvent.distributionId)
-    applyEventFilters({ ...filters, status: 'CANCELLED' })
+  function viewFinishedEvent() {
+    linkedEventRef.current = finishedEvent.distributionId
+    selectEvent(finishedEvent.distributionId)
+    applyEventFilters({ ...filters, status: finishedEvent.status })
   }
   async function saveEvent(payload) {
     try {
@@ -530,29 +534,28 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   async function generateSchedules() {
     try { await runAction('schedules', () => generateDistributionSchedules(session.accessToken, selectedId), 'Queue schedules generated for all active allocations.') } catch { /* Inline feedback is already shown. */ }
   }
+  function returnToEventRegister(distribution) {
+    linkedEventRef.current = ''
+    setFinishedEvent(distribution)
+    setActionFeedback(null)
+    setSelected(null)
+    setSelectedId('')
+    setDetail(emptyDetail)
+    setSelectedEnrollmentIds([])
+    setShowEvent(false)
+    setPage(1)
+    setIsLoading(true)
+  }
+
   function eventClosed(distribution) {
-    linkedEventRef.current = distribution.distributionId
-    setSelected(distribution)
-    if (filters.status) {
-      setFilters((current) => ({ ...current, status: 'CLOSED' }))
-      setDraft((current) => ({ ...current, status: 'CLOSED' }))
-    }
+    returnToEventRegister(distribution)
     setReload((value) => value + 1)
     toast.success('Distribution event closed. Records are preserved.')
   }
   async function confirmAction() {
     if (confirmation.kind === 'cancel') {
       const cancelled = await runAction('cancel', () => cancelDistribution(session.accessToken, selectedId), 'Distribution event cancelled.')
-      linkedEventRef.current = ''
-      setCancelledEvent(cancelled)
-      setActionFeedback(null)
-      setSelected(null)
-      setSelectedId('')
-      setDetail(emptyDetail)
-      setSelectedEnrollmentIds([])
-      setShowEvent(false)
-      setPage(1)
-      setIsLoading(true)
+      returnToEventRegister(cancelled)
       setConfirmation(null)
       return
     }
@@ -599,18 +602,18 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
         {!isLoading && (!catalogs.programs.length || !catalogs.barangays.length) && <section className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-warning-soft p-4 text-sm leading-6 text-copy" role="status"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-brand-amber" /><p><strong className="text-brand-amber">Creation unavailable:</strong> {!catalogs.programs.length && !catalogs.barangays.length ? 'activate an assistance program and add an active barangay first' : !catalogs.programs.length ? 'activate at least one assistance program first' : 'add at least one active barangay first'}.</p></section>}
 
         <section className={`ga-card mt-5 p-4 sm:p-5 ${showEvent ? 'hidden xl:block' : ''}`} aria-labelledby="distribution-filter-title">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="distribution-filter-title" className="text-sm font-extrabold text-ink">Find an event</h2><p className="mt-1 text-xs text-muted-copy">Choose Cancelled to view cancellation history.</p></div>{filtersActive && <button type="button" onClick={() => applyEventFilters({ status: '', programId: '', barangayId: '' })} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-blue hover:bg-info-soft"><Icon name="reset" className="mr-1 inline size-4" />Clear filters</button>}</div>
-          <form onSubmit={(event) => { event.preventDefault(); applyEventFilters(draft) }} className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)_auto]" aria-label="Distribution filters">
-            <div><label htmlFor="distribution-status" className="ga-label">Event status</label><select id="distribution-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All except cancelled'}</option>)}</select></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="distribution-filter-title" className="text-sm font-extrabold text-ink">Find an event</h2><p className="mt-1 text-xs text-muted-copy">Choose Closed or Cancelled to view event history.</p></div>{filtersActive && <button type="button" onClick={() => applyEventFilters({ status: '', programId: '', barangayId: '' })} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-blue hover:bg-info-soft"><Icon name="reset" className="mr-1 inline size-4" />Clear filters</button>}</div>
+          <form onSubmit={(event) => { event.preventDefault(); applyEventFilters(draft) }} className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[minmax(15rem,1fr)_minmax(0,1fr)_minmax(0,1fr)_auto]" aria-label="Distribution filters">
+            <div><label htmlFor="distribution-status" className="ga-label">Event status</label><select id="distribution-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
             <div><label htmlFor="distribution-program-filter" className="ga-label">Assistance program</label><select id="distribution-program-filter" value={draft.programId} onChange={(event) => setDraft((current) => ({ ...current, programId: event.target.value }))} className="ga-input mt-2"><option value="">All programs</option>{catalogs.programs.map((program) => <option key={program.programId} value={program.programId}>{program.programName}</option>)}</select></div>
             <div><label htmlFor="distribution-barangay-filter" className="ga-label">Service Barangay</label><select id="distribution-barangay-filter" value={draft.barangayId} onChange={(event) => setDraft((current) => ({ ...current, barangayId: event.target.value }))} className="ga-input mt-2"><option value="">All Barangays</option>{catalogs.barangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}</option>)}</select></div>
             <button className="ga-btn-primary">Apply filters</button>
           </form>
         </section>
 
-        {cancelledEvent && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-success-soft px-4 py-3 text-sm">
-          <p role="status" className="min-w-0 break-words font-semibold text-brand-green">{cancelledEvent.title} was cancelled.</p>
-          <button type="button" onClick={viewCancelledEvent} className="ga-btn-secondary">View cancelled event<Icon name="arrowRight" className="size-4" /></button>
+        {finishedEvent && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-success-soft px-4 py-3 text-sm">
+          <p role="status" className="min-w-0 break-words font-semibold text-brand-green">{finishedEvent.title} was {finishedEvent.status.toLowerCase()}.</p>
+          <button type="button" onClick={viewFinishedEvent} className="ga-btn-secondary">View {finishedEvent.status.toLowerCase()} event<Icon name="arrowRight" className="size-4" /></button>
         </div>}
 
         {isLoading ? <LoadingState /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-6" role="alert"><h2 className="font-extrabold">Distribution events could not be loaded</h2><p className="mt-2 text-sm text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setReload((value) => value + 1) }} className="ga-btn-primary mt-4">Try again</button></section> : <div className="mt-6 grid items-start gap-5 xl:grid-cols-[20rem_minmax(0,1fr)]">
@@ -705,7 +708,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
                   <EventOperationsStatus key={`notices:${selectedId}`} distribution={selected} qrRemaining={detail.qrEligible.summary.qrEligibleScheduleCount} qrIssuedCount={detail.qrTokens.summary.matchingTokenCount} qrEligibility={detail.qrEligible.summary} token={session.accessToken} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />
                   <EventOperationsReview key={`review:${selectedId}`} onClosed={eventClosed} distribution={selected} token={session.accessToken} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />
                 </div>}
-                {['CLOSED', 'CANCELLED'].includes(selected.status) && <div className="p-5 sm:p-6"><div className="flex items-start gap-3 rounded-xl border border-line bg-slate-50 p-5"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-muted-copy shadow-sm"><Icon name={selected.status === 'CANCELLED' ? 'close' : 'archive'} /></span><div><p className="font-extrabold text-ink">{humanize(selected.status)} distribution</p><p className="mt-1 text-sm leading-6 text-muted-copy">Operational changes are disabled. Reports, queue records, and audit history remain available.</p></div></div></div>}
+                {['CLOSED', 'CANCELLED'].includes(selected.status) && <div className="p-5 sm:p-6"><div className="flex items-start gap-3 rounded-xl border border-line bg-slate-50 p-5"><span className="grid size-10 shrink-0 place-items-center rounded-lg bg-white text-muted-copy shadow-sm"><Icon name={selected.status === 'CANCELLED' ? 'close' : 'archive'} /></span><div><p className="font-extrabold text-ink">{humanize(selected.status)} distribution</p>{selected.closedAt && <p className="mt-1 text-sm text-copy">Closed on <time dateTime={selected.closedAt}>{closureFormatter.format(new Date(selected.closedAt))} PHT</time></p>}<p className="mt-1 text-sm leading-6 text-muted-copy">Operational changes are disabled. Reports, queue records, and audit history remain available.</p></div></div></div>}
               </>}
             </section>
           </>}</section>
