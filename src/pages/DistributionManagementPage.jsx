@@ -356,7 +356,11 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const [catalogs, setCatalogs] = useState({ programs: [], barangays: [] })
   const [initialProgramId] = useState(() => new URLSearchParams(window.location.search).get('program') || '')
   const openLinkedDraft = useRef(new URLSearchParams(window.location.search).get('create') === '1')
-  const [draft, setDraft] = useState(() => ({ status: statuses.includes(new URLSearchParams(window.location.search).get('status')) ? new URLSearchParams(window.location.search).get('status') : '', programId: initialProgramId, barangayId: '' }))
+  const [draft, setDraft] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const status = params.get('status')
+    return { status: statuses.includes(status) ? status : '', programId: initialProgramId, barangayId: params.get('barangayId') || '' }
+  })
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(1)
   const [data, setData] = useState(null)
@@ -378,6 +382,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const [capacitySlot, setCapacitySlot] = useState(null)
   const [activeStage, setActiveStage] = useState('sessions')
   const [actionFeedback, setActionFeedback] = useState(null)
+  const [cancelledEvent, setCancelledEvent] = useState(null)
   const authorized = session.user.role === 'SYSTEM_ADMIN'
   const detailMotionRef = useMotionEntry(`${selectedId}:${activeStage}:${reload}`)
 
@@ -387,8 +392,12 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     else url.searchParams.delete('event')
     if (filters.status) url.searchParams.set('status', filters.status)
     else url.searchParams.delete('status')
+    if (filters.programId) url.searchParams.set('program', filters.programId)
+    else url.searchParams.delete('program')
+    if (filters.barangayId) url.searchParams.set('barangayId', filters.barangayId)
+    else url.searchParams.delete('barangayId')
     window.history.replaceState(window.history.state, '', url)
-  }, [selectedId, filters.status])
+  }, [selectedId, filters])
 
   const reportError = useCallback((requestError) => {
     if (isSessionExpiredError(requestError)) return onSessionExpired()
@@ -425,7 +434,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   useEffect(() => {
     if (!authorized) return undefined
     let active = true
-    requestDistributionList(session.accessToken, { page, pageSize: 20, ...filters })
+    requestDistributionList(session.accessToken, { page, pageSize: 20, ...filters, excludeCancelled: filters.status ? undefined : true })
       .then((result) => { if (active) { const linked = linkedEventRef.current; linkedEventRef.current = ''; setData(result); setError(''); if (!result.distributions.length && !linked) { setSelected(null); setDetail(emptyDetail); setIsLoadingDetail(false) } setSelectedId((current) => linked || (result.distributions.some((item) => item.distributionId === current) ? current : result.distributions[0]?.distributionId || '')) } })
       .catch((requestError) => { if (active) { if (isSessionExpiredError(requestError)) return onSessionExpired(); setError(getAuthErrorMessage(requestError)) } })
       .finally(() => { if (active) setIsLoading(false) })
@@ -476,7 +485,19 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     }
   }
 
-  function applyFilters(event) { event.preventDefault(); setPage(1); setIsLoading(true); setFilters(draft) }
+  function applyEventFilters(nextFilters) {
+    setDraft(nextFilters)
+    setFilters({ ...nextFilters })
+    setPage(1)
+    setIsLoading(true)
+    setCancelledEvent(null)
+  }
+
+  function viewCancelledEvent() {
+    linkedEventRef.current = cancelledEvent.distributionId
+    selectEvent(cancelledEvent.distributionId)
+    applyEventFilters({ ...filters, status: 'CANCELLED' })
+  }
   async function saveEvent(payload) {
     try {
       const saved = eventForm?.distribution ? await updateDistribution(session.accessToken, eventForm.distribution.distributionId, payload) : await createDistribution(session.accessToken, payload)
@@ -520,17 +541,31 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     toast.success('Distribution event closed. Records are preserved.')
   }
   async function confirmAction() {
-    const action = confirmation
-    const nextStatus = action.kind === 'open' ? 'OPEN' : 'CANCELLED'
-    await runAction(action.kind, async () => {
-      const result = action.kind === 'open' ? await openDistribution(session.accessToken, selectedId) : await cancelDistribution(session.accessToken, selectedId)
+    if (confirmation.kind === 'cancel') {
+      const cancelled = await runAction('cancel', () => cancelDistribution(session.accessToken, selectedId), 'Distribution event cancelled.')
+      linkedEventRef.current = ''
+      setCancelledEvent(cancelled)
+      setActionFeedback(null)
+      setSelected(null)
+      setSelectedId('')
+      setDetail(emptyDetail)
+      setSelectedEnrollmentIds([])
+      setShowEvent(false)
+      setPage(1)
+      setIsLoading(true)
+      setConfirmation(null)
+      return
+    }
+
+    await runAction('open', async () => {
+      const result = await openDistribution(session.accessToken, selectedId)
       linkedEventRef.current = selectedId
-      if (filters.status || action.kind === 'cancel') {
-        setFilters((current) => ({ ...current, status: nextStatus }))
-        setDraft((current) => ({ ...current, status: nextStatus }))
+      if (filters.status) {
+        setFilters((current) => ({ ...current, status: 'OPEN' }))
+        setDraft((current) => ({ ...current, status: 'OPEN' }))
       }
       return result
-    }, action.kind === 'open' ? 'Distribution event opened for operations.' : 'Distribution event cancelled.')
+    }, 'Distribution event opened for operations.')
     setConfirmation(null)
   }
 
@@ -564,14 +599,19 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
         {!isLoading && (!catalogs.programs.length || !catalogs.barangays.length) && <section className="mt-4 flex items-start gap-3 rounded-xl border border-amber-200 bg-warning-soft p-4 text-sm leading-6 text-copy" role="status"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-brand-amber" /><p><strong className="text-brand-amber">Creation unavailable:</strong> {!catalogs.programs.length && !catalogs.barangays.length ? 'activate an assistance program and add an active barangay first' : !catalogs.programs.length ? 'activate at least one assistance program first' : 'add at least one active barangay first'}.</p></section>}
 
         <section className={`ga-card mt-5 p-4 sm:p-5 ${showEvent ? 'hidden xl:block' : ''}`} aria-labelledby="distribution-filter-title">
-          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="distribution-filter-title" className="text-sm font-extrabold text-ink">Find an event</h2><p className="mt-1 text-xs text-muted-copy">Filter by event status, assistance program, or barangay.</p></div>{filtersActive && <button type="button" onClick={() => { const empty = { status: '', programId: '', barangayId: '' }; setDraft(empty); setFilters(empty); setPage(1); setIsLoading(true) }} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-blue hover:bg-info-soft"><Icon name="reset" className="mr-1 inline size-4" />Clear filters</button>}</div>
-          <form onSubmit={applyFilters} className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)_auto]" aria-label="Distribution filters">
-            <div><label htmlFor="distribution-status" className="ga-label">Event status</label><select id="distribution-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All statuses'}</option>)}</select></div>
+          <div className="flex flex-wrap items-center justify-between gap-3"><div><h2 id="distribution-filter-title" className="text-sm font-extrabold text-ink">Find an event</h2><p className="mt-1 text-xs text-muted-copy">Choose Cancelled to view cancellation history.</p></div>{filtersActive && <button type="button" onClick={() => applyEventFilters({ status: '', programId: '', barangayId: '' })} className="min-h-11 rounded-lg px-3 text-sm font-bold text-brand-blue hover:bg-info-soft"><Icon name="reset" className="mr-1 inline size-4" />Clear filters</button>}</div>
+          <form onSubmit={(event) => { event.preventDefault(); applyEventFilters(draft) }} className="mt-4 grid items-end gap-3 sm:grid-cols-2 xl:grid-cols-[12rem_minmax(0,1fr)_minmax(0,1fr)_auto]" aria-label="Distribution filters">
+            <div><label htmlFor="distribution-status" className="ga-label">Event status</label><select id="distribution-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All except cancelled'}</option>)}</select></div>
             <div><label htmlFor="distribution-program-filter" className="ga-label">Assistance program</label><select id="distribution-program-filter" value={draft.programId} onChange={(event) => setDraft((current) => ({ ...current, programId: event.target.value }))} className="ga-input mt-2"><option value="">All programs</option>{catalogs.programs.map((program) => <option key={program.programId} value={program.programId}>{program.programName}</option>)}</select></div>
             <div><label htmlFor="distribution-barangay-filter" className="ga-label">Service Barangay</label><select id="distribution-barangay-filter" value={draft.barangayId} onChange={(event) => setDraft((current) => ({ ...current, barangayId: event.target.value }))} className="ga-input mt-2"><option value="">All Barangays</option>{catalogs.barangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}</option>)}</select></div>
             <button className="ga-btn-primary">Apply filters</button>
           </form>
         </section>
+
+        {cancelledEvent && <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-success-soft px-4 py-3 text-sm">
+          <p role="status" className="min-w-0 break-words font-semibold text-brand-green">{cancelledEvent.title} was cancelled.</p>
+          <button type="button" onClick={viewCancelledEvent} className="ga-btn-secondary">View cancelled event<Icon name="arrowRight" className="size-4" /></button>
+        </div>}
 
         {isLoading ? <LoadingState /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-6" role="alert"><h2 className="font-extrabold">Distribution events could not be loaded</h2><p className="mt-2 text-sm text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setReload((value) => value + 1) }} className="ga-btn-primary mt-4">Try again</button></section> : <div className="mt-6 grid items-start gap-5 xl:grid-cols-[20rem_minmax(0,1fr)]">
           <aside className={`ga-card overflow-hidden xl:sticky xl:top-24 ${showEvent ? 'hidden xl:block' : ''}`} aria-labelledby="event-register-title">
