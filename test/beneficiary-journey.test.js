@@ -67,6 +67,11 @@ test('assistance stages distinguish approval, assignment, verification and relea
   assert.equal(credited[4].status, 'Credited')
   assert.equal(credited[2].href, '/enrollments?enrollment=enrollment-1')
   assert.match(credited[4].href, /claim=claim-1/)
+
+  const cash = beneficiaryJourney(enrollment, { ...event, deliveryMode: 'PHYSICAL_CASH' }, { ...records, claim: { ...records.claim, claimStatus: 'VERIFIED', cashCreditRecorded: true } }, 'BARANGAY_FACILITATOR')
+  assert.equal(cash[4].title, 'Cash handover')
+  assert.equal(cash[4].status, 'Ready for handover')
+  assert.equal(cash[4].complete, false)
 })
 
 test('cancelled, missed, flagged and voided records never imply a releasable claim', () => {

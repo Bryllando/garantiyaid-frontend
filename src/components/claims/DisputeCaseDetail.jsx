@@ -51,7 +51,8 @@ export default function DisputeCaseDetail({ caseId, distributionId, refresh, ses
   const distribution = snapshot?.distribution
   const state = dispute && disputeReviewState(dispute, session.user)
   const disabled = busy || loading || Boolean(error)
-  const physical = claim?.releaseMethod === 'PHYSICAL_GOODS' || distribution?.deliveryMode === 'PHYSICAL_GOODS'
+  const delivery = claim?.releaseMethod ?? distribution?.deliveryMode
+  const physical = ['PHYSICAL_GOODS', 'PHYSICAL_CASH'].includes(delivery)
   const ledgerAllowed = ['DSWD_STAFF', 'SYSTEM_ADMIN'].includes(session.user.role)
   const returnTo = window.location.pathname + window.location.search
   const claimUrl = new URL(window.location.href)
@@ -113,7 +114,7 @@ export default function DisputeCaseDetail({ caseId, distributionId, refresh, ses
             ]} /></div>
             {physical && <div className="mt-4"><h4 className="text-sm text-muted-copy">Handover notes</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-ink">{claim.releaseNotes || 'Not recorded'}</p></div>}
             {!physical && <p className="mt-4 text-sm leading-6 text-muted-copy">No real money is transferred. Check the matching transaction in the ledger for its current credit or reversal status.</p>}
-            {!physical && ledgerAllowed && <a href={disputeLedgerHref(distributionId, dispute, returnTo)} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="ga-admin-link mt-2 min-h-11">Review matching ledger</a>}
+            {delivery !== 'PHYSICAL_GOODS' && ledgerAllowed && <a href={disputeLedgerHref(distributionId, dispute, returnTo)} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="ga-admin-link mt-2 min-h-11">Review matching ledger</a>}
             <details className="mt-4 border-t border-line pt-2 text-sm"><summary className="min-h-11 cursor-pointer py-3 font-semibold text-copy">Claim reference</summary><p className="break-all pb-2 text-muted-copy">{claim.claimId}</p></details>
           </section>
 

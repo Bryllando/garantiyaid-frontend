@@ -262,7 +262,7 @@ function DistributionFormDialog({ barangays, distribution, packageOnly = false, 
                 <h3 id="verification-checks-heading" className="text-sm font-semibold text-ink">At the claim desk</h3><p className="mt-1 text-sm leading-6 text-copy">{verificationGuide.scenario}</p>
                 <ul aria-label="Verification steps" className="mt-3 divide-y divide-line border-y border-line">{verificationGuide.checks.map(([icon, text]) => <li key={icon} className="flex items-start gap-3 py-3 text-sm leading-6 text-ink"><Icon name={icon} className="mt-0.5 size-5 shrink-0 text-brand-blue" /><span>{text}</span></li>)}</ul>
                 <p className="mt-3 text-xs leading-5 text-copy"><span className="font-semibold text-ink">Prepare before claim day: </span>{verificationGuide.preparation}</p>
-                <p className="mt-2 text-xs leading-5 text-muted-copy">Verification confirms identity. Staff record the handover or simulated wallet credit separately.</p>
+                <p className="mt-2 text-xs leading-5 text-muted-copy">Verification confirms identity. Staff record the authorized credit or handover separately.</p>
               </section>}
               <details className="mt-4 rounded-lg border border-line px-4">
                 <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-copy focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="helpCases" className="size-4 shrink-0 text-brand-blue" /><span className="flex-1">If a required check cannot be completed</span><Icon name="chevronDown" className="size-4 shrink-0" /></summary>
@@ -598,7 +598,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
                   ] : [
                     ['Claims and receipts', `/claim-accountability?distribution=${encodeURIComponent(selectedId)}`],
                     ['SMS delivery', `/notifications?distribution=${encodeURIComponent(selectedId)}`],
-                    ['Simulated ledger', `/dswd/ledger?distribution=${encodeURIComponent(selectedId)}`],
+                    ['Assistance ledger', `/dswd/ledger?distribution=${encodeURIComponent(selectedId)}`],
                     ['Event report', `/reports?distribution=${encodeURIComponent(selectedId)}`],
                   ]).map(([label, href]) => <a key={href} href={href} onClick={(event) => { event.preventDefault(); onNavigate(href) }} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line bg-white px-3 text-sm font-bold text-brand-blue transition-colors hover:border-blue-200 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue">{label}<Icon name="arrowRight" className="size-4" /></a>)}
                 </nav></details>

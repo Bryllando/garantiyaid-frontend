@@ -9,7 +9,7 @@ export function readCreditQueueLocation(search) {
 
 export function creditReviewBlockers(claim, distribution, role) {
   const blockers = []
-  if (role !== 'DSWD_STAFF') blockers.push('Only DSWD staff can record a simulated credit.')
+  if (role !== 'DSWD_STAFF') blockers.push('Only DSWD staff can record an assistance credit.')
   if (!['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(distribution?.deliveryMode)) blockers.push('Goods pickup is recorded in units by Barangay staff.')
   if (distribution?.status !== 'OPEN') blockers.push('This distribution must be open before crediting.')
   if (!claim) return [...blockers, 'Load the latest claim before confirming.']

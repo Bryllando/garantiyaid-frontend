@@ -89,7 +89,7 @@ export default function ClaimReceiptDialog({ receipt, onClose, onDispute, onPrin
       <article ref={articleRef} data-claim-receipt-print className="bg-white">
         <header className="flex items-start justify-between gap-5 border-b border-white/10 bg-brand-navy p-5 text-white sm:p-7">
           <div>
-            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-blue-200"><span>GarantiyAid</span><span aria-hidden="true">•</span><span>{receipt.receiptVersion}</span></div>
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-blue-200">GarantiyAid</div>
             <h2 id="claim-receipt-title" className="mt-2 text-2xl font-extrabold sm:text-3xl">Claim acknowledgment receipt</h2>
             <p className="mt-2 text-sm leading-6 text-slate-300">System record issued {dateTime.format(new Date(receipt.issuedAt))}</p>
           </div>
@@ -146,7 +146,7 @@ export default function ClaimReceiptDialog({ receipt, onClose, onDispute, onPrin
           </section>
 
           <p data-receipt-note className="mt-5 rounded-lg border border-amber-200 bg-warning-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Important:</strong> Keep this receipt. If any detail is incorrect or the beneficiary denies the claim, file a dispute using this receipt number. The original record remains preserved while an independent reviewer investigates.</p>
-          <p data-receipt-note className="mt-4 text-xs leading-5 text-muted-copy">{physicalRelease ? 'Physical assistance system record. Retain the signed release log or acknowledgment identified above; this receipt does not establish government approval.' : 'Prototype accountability record. It does not connect to a government disbursement or banking rail.'}</p>
+          <p data-receipt-note className="mt-4 text-xs leading-5 text-muted-copy">{physicalRelease ? 'This receipt records the handover. Retain the signed release log or acknowledgment identified above as supporting evidence.' : 'Historical wallet simulation. This receipt records a ledger credit.'}</p>
 
           {error && <p ref={errorRef} tabIndex={-1} role="alert" className="mt-4 rounded-lg border border-red-200 bg-danger-soft p-3 text-sm font-semibold text-brand-red">{error}</p>}
           <footer data-claim-receipt-actions className="mt-6 flex flex-col-reverse gap-3 border-t border-line pt-5 sm:flex-row sm:justify-end">

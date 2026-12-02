@@ -49,7 +49,7 @@ function LetterContents({ referral, preview = false }) {
   const issued = Boolean(referral.issuedAt)
   return <article data-burial-referral-print className="p-5 text-sm leading-7 [overflow-wrap:anywhere] sm:p-10">
       <header className="border-b-2 border-slate-700 pb-4">
-        <p className="text-xs font-semibold uppercase tracking-wide text-copy">GarantiyAid · Academic prototype</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-copy">GarantiyAid</p>
         <p className="mt-2 text-lg font-semibold">{letter.sendingOffice}</p>
         <h2 id={preview ? 'burial-letter-title' : undefined} className="mt-4 text-xl font-bold">Referral for burial assistance assessment</h2>
         <p className="mt-2 text-xs">Reference: {letter.reference}</p>
@@ -66,6 +66,6 @@ function LetterContents({ referral, preview = false }) {
       <p className="mt-4">Please assess this request under your office’s applicable requirements and procedures. This referral does not establish eligibility, approve assistance, guarantee payment, or confirm that assistance was released.</p>
       <div className="mt-10 break-inside-avoid"><p>Respectfully,</p><div data-burial-signatory className="mt-10 max-w-sm border-t border-slate-600 pt-2"><p className="font-semibold">{letter.signatoryName}</p><p>{letter.signatoryPosition}</p><p className="text-xs">Authorized signature and date: ____________________</p></div></div>
       {issued && <div className="mt-6 break-inside-avoid border-t border-line pt-3 text-xs"><p>Issuance recorded: {date(referral.issuedAt)}</p><p>Signed-original / dispatch reference: {referral.issueReference}</p></div>}
-      <footer className="mt-6 border-t border-line pt-3 text-xs leading-5">Prepared using an academic prototype. Confirm the receiving office’s accepted format and the signatory’s authority before official use. This document is not a Guarantee Letter.</footer>
+      <footer className="mt-6 border-t border-line pt-3 text-xs leading-5">Referral for review. Confirm the receiving office’s accepted format and the signatory’s authority before official use. The receiving office handles any Guarantee Letter.</footer>
     </article>
 }

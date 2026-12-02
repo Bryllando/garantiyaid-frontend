@@ -3,10 +3,11 @@ export const activeDisputeStatuses = ['OPEN', 'UNDER_REVIEW', 'REFERRED']
 export function eventWorkRows(distribution, scheduleCounts, claimCounts, disputeCounts, role = 'SYSTEM_ADMIN') {
   const scope = `distribution=${encodeURIComponent(distribution.distributionId)}`
   const physical = distribution.deliveryMode === 'PHYSICAL_GOODS'
+  const cash = distribution.deliveryMode === 'PHYSICAL_CASH'
   const rows = [
     { key: 'arrival', label: 'Awaiting check-in', count: scheduleCounts.SCHEDULED ?? 0, owner: 'Barangay staff', detail: 'Scheduled visits with no check-in recorded.', href: `/admin/schedules?${scope}&status=SCHEDULED` },
     { key: 'verification', label: 'Verification in progress', count: claimCounts.PENDING ?? 0, owner: ['QR', 'QR_OR_BIOMETRIC'].includes(distribution.verificationRequirement) ? 'Admin / DSWD / Barangay staff' : 'DSWD / Barangay staff', detail: 'A claim exists, but required identity checks are unfinished.', href: `/claim-accountability?${scope}&status=PENDING` },
-    { key: 'release', label: physical ? 'Awaiting physical release' : 'Awaiting simulated credit', count: claimCounts.VERIFIED ?? 0, owner: physical ? 'Barangay staff' : 'DSWD staff', detail: 'Verified claims. Any active dispute must be resolved first.', href: `/claim-accountability?${scope}&status=VERIFIED` },
+    { key: 'release', label: cash ? 'Awaiting cash release' : physical ? 'Awaiting physical release' : 'Awaiting simulated credit', count: claimCounts.VERIFIED ?? 0, owner: cash ? 'DSWD / Barangay staff' : physical ? 'Barangay staff' : 'DSWD staff', detail: 'Verified claims. Any active dispute must be resolved first.', href: `/claim-accountability?${scope}&status=VERIFIED` },
     { key: 'completed', label: 'Completed claims', count: claimCounts.CLAIMED ?? 0, owner: 'Admin review', detail: 'Currently completed claims, excluding voids. Review all recorded handovers or credits in reconciliation below.', href: `/claim-accountability?${scope}&status=CLAIMED` },
     { key: 'missed', label: 'Missed visits', count: scheduleCounts.MISSED ?? 0, owner: 'Barangay staff', detail: 'Review the recorded attendance before following up.', href: `/admin/schedules?${scope}&status=MISSED` },
     { key: 'rejected', label: 'Rejected claims', count: claimCounts.REJECTED ?? 0, owner: 'Authorized reviewer', detail: 'Inspect the verification record before taking further action.', href: `/claim-accountability?${scope}&status=REJECTED` },
@@ -33,7 +34,7 @@ const issueGuidance = {
   CLAIM_RECEIPT_MISSING: { title: 'Completed release needs a receipt', owner: 'Authorized staff', next: 'Review the recorded handover or credit and issue its acknowledgment receipt.' },
   VISIT_OUTCOME_REQUIRED: { title: 'Visit is still outstanding', owner: 'Admin / assigned Barangay staff', next: 'Review the appointment. Future time slots must end before closure; checked-in beneficiaries need a recorded claim outcome.' },
   VERIFIED_PHYSICAL_CLAIM_AWAITING_RELEASE: { title: 'Physical release not recorded', owner: 'Barangay staff', next: 'Confirm the handover and record its evidence in Claims and receipts.' },
-  VERIFIED_CLAIM_AWAITING_CREDIT: { title: 'Simulated credit not recorded', owner: 'DSWD staff', next: 'Review the verified claim in the event ledger before recording a credit.' },
+  VERIFIED_CLAIM_AWAITING_CREDIT: { title: 'Assistance credit pending', owner: 'DSWD staff', next: 'Review the verified claim in the event ledger before recording a credit.' },
   CLAIMED_WITHOUT_PHYSICAL_RELEASE_EVIDENCE: { title: 'Release evidence is incomplete', owner: 'Admin / DSWD reviewer', next: 'Check the claim and release evidence with the Barangay staff who handled the handover.' },
   CLAIMED_WITHOUT_COMPLETED_CREDIT: { title: 'Completed claim has no completed credit', owner: 'DSWD staff', next: 'Compare the claim with its ledger entries before any further credit.' },
   VOIDED_WITHOUT_COMPLETE_REVERSAL: { title: 'Voided claim needs reversal review', owner: 'DSWD staff', next: 'Review the dispute decision and reversal entries before completing remediation.' },

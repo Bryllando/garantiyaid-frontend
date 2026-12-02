@@ -101,8 +101,8 @@ function HomePage() {
 
       <div className="bg-brand-navy text-white">
         <div className="mx-auto flex max-w-7xl flex-wrap justify-between gap-x-6 gap-y-1 px-5 py-2 text-xs leading-5 sm:px-8">
-          <p>Government-service capstone prototype</p>
-          <p className="text-blue-100">For evaluation only</p>
+          <p>Assistance management</p>
+          <p className="text-blue-100">Authorized staff access</p>
         </div>
       </div>
 
@@ -296,12 +296,11 @@ function HomePage() {
           </div>
         </div>
         <div className="mx-auto max-w-7xl border-t border-white/20 px-5 py-6 text-sm leading-6 text-blue-100 sm:px-8">
-          <p className="font-semibold text-white">Prototype status</p>
-          <p className="mt-2">An academic prototype, not an official DSWD or LGU website. Not an official application, eligibility, or claim-status channel. Agency approval and supervised staff testing are required before operational use.</p>
-          <p className="mt-2">Digital wallet credits are simulated in this prototype; no real funds are transferred.</p>
+          <p className="font-semibold text-white">Office authorization</p>
+          <p className="mt-2">For official applications, eligibility decisions, and claim status, contact DSWD or your local assistance office. Use this system under agency approval and staff supervision.</p>
         </div>
         <div className="mx-auto max-w-7xl border-t border-white/20 px-5 py-4 text-xs leading-5 text-blue-100 sm:px-8">
-          <p>&copy; {new Date().getFullYear()} GarantiyAid. Academic prototype.</p>
+          <p>&copy; {new Date().getFullYear()} GarantiyAid.</p>
         </div>
       </footer>
     </div>

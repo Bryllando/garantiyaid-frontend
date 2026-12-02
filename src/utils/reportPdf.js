@@ -174,7 +174,7 @@ export async function createReportPdf(document) {
     const right = pdf.internal.pageSize.getWidth() - margin
     pdf.setDrawColor(216, 226, 238).line(margin, height - 15, right, height - 15)
     font(7, 'normal', [79, 96, 116])
-    pdf.text(document.footer ?? 'GarantiyAid | Prototype review | Simulated wallet amounts', margin, height - 9)
+    pdf.text(document.footer ?? 'GarantiyAid | Assistance records', margin, height - 9)
     pdf.text(`Page ${page} of ${total}`, right, height - 9, { align: 'right' })
   }
   return pdf.output('blob')

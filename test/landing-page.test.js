@@ -5,13 +5,13 @@ import test from 'node:test'
 const source = readFileSync(new URL('../src/pages/HomePage.jsx', import.meta.url), 'utf8')
 
 test('public landing page states its service boundary and protected staff path', () => {
-  assert.match(source, /Government-service capstone prototype/)
-  assert.match(source, /Not an official application, eligibility, or claim-status channel/)
+  assert.match(source, /Office authorization/)
+  assert.match(source, /For official applications, eligibility decisions, and claim status, contact DSWD or your local assistance office/)
   assert.match(source, /No public application or beneficiary lookup/)
   assert.match(source, /Separation of duties/)
   assert.match(source, /Verification is not a completed release/)
   assert.match(source, /recorded handover and receipt/)
-  assert.match(source, /Digital wallet credits are simulated/)
+  assert.doesNotMatch(source, /\b(?:capstone|prototype|simulation|simulated)\b/i)
   assert.match(source, /href="\/login"/)
 })
 

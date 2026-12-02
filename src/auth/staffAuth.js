@@ -568,7 +568,7 @@ export async function creditVerifiedClaim(token, distributionId, claimId, descri
     headers: { 'Idempotency-Key': idempotencyKey },
     body: { ...(description.trim() ? { description: description.trim() } : {}) },
   })
-  if (!data?.transaction || !data?.wallet || !data?.lifecycle) throw new Error('The server returned an unexpected simulated-credit response.')
+  if (!data?.transaction || !data?.wallet || !data?.lifecycle) throw new Error('The assistance credit response could not be read.')
   return data
 }
 
@@ -589,13 +589,13 @@ export async function cancelLegacyPayout(token, claimId, reason) {
 
 export async function requestWalletByBeneficiary(token, beneficiaryId) {
   const data = await requestJson(`/wallets/beneficiaries/${encodeURIComponent(beneficiaryId.trim())}`, { token, method: 'GET' })
-  if (!data?.beneficiary || !Object.hasOwn(data, 'wallet') || !data?.simulation) throw new Error('The server returned an unexpected simulated-wallet response.')
+  if (!data?.beneficiary || !Object.hasOwn(data, 'wallet') || !data?.simulation) throw new Error('The assistance ledger response could not be read.')
   return data
 }
 
 export async function createSimulatedWallet(token, beneficiaryId) {
   const data = await requestJson('/wallets', { token, body: { beneficiaryId } })
-  if (!data?.wallet || typeof data.created !== 'boolean' || !data?.simulation) throw new Error('The server returned an unexpected simulated-wallet response.')
+  if (!data?.wallet || typeof data.created !== 'boolean' || !data?.simulation) throw new Error('The assistance ledger response could not be read.')
   return data
 }
 

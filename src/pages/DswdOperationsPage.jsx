@@ -43,8 +43,8 @@ const eventLabels = {
   'claim.updated': 'Claim status updated',
   'claim.released': 'Physical assistance released',
   'biometric.attempt.recorded': 'Biometric verification recorded',
-  'wallet.transaction.completed': 'Simulated ledger transaction completed',
-  'wallet.transaction.reversed': 'Simulated ledger transaction reversed',
+  'wallet.transaction.completed': 'Assistance ledger entry completed',
+  'wallet.transaction.reversed': 'Assistance ledger entry reversed',
   'dashboard.metrics.updated': 'Dashboard metrics updated',
   'anomaly.detected': 'Operational anomaly detected',
 }
@@ -81,7 +81,7 @@ function AccessDenied({ session, onLogout, onNavigate }) {
       <section className="ga-card mx-auto max-w-lg p-7 text-center">
         <span aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-warning-soft font-black text-brand-amber">!</span>
         <h1 className="mt-4 text-2xl font-extrabold text-ink">Authorized operations access required</h1>
-        <p className="mt-3 text-sm leading-6 text-muted-copy">Live monitoring and simulated ledger oversight are available to System Administrators and DSWD Staff.</p>
+        <p className="mt-3 text-sm leading-6 text-muted-copy">Live monitoring and the assistance ledger are available to System Administrators and DSWD staff.</p>
         <button type="button" onClick={() => onNavigate('/dashboard')} className="ga-btn-primary mt-6">Return to dashboard</button>
       </section>
     </DashboardShell>
@@ -135,7 +135,7 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
   const isAdmin = session.user.role === 'SYSTEM_ADMIN'
   const canAccess = isDswd || isAdmin
   const currentPath = view === 'live' ? '/dswd/live-dashboard' : '/dswd/ledger'
-  const pageTitle = view === 'live' ? 'Live operations dashboard' : isAdmin ? 'Transactions & wallets' : 'Simulated aid ledger'
+  const pageTitle = view === 'live' ? 'Live operations dashboard' : isAdmin ? 'Transactions & wallets' : 'Assistance ledger'
   const selectedDistribution = distributions.find((item) => item.distributionId === selectedId)
   const currentLedger = ledgerSnapshot?.distributionId === selectedId ? ledgerSnapshot : null
 
@@ -355,10 +355,10 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
       if (action.type === 'credit') {
         const result = await creditVerifiedClaim(session.accessToken, action.distribution.distributionId, action.claim.claimId, '', action.idempotencyKey)
         setCreditResult({ ...result, claim: action.claim, distribution: action.distribution })
-        toast.success('Simulated credit recorded', { description: `${result.transaction.referenceNo} · ${formatMoney(result.transaction.amount)}` })
+        toast.success(action.distribution.deliveryMode === 'PHYSICAL_CASH' ? 'Cash pickup credit recorded' : 'Simulated credit recorded', { description: `${result.transaction.referenceNo} · ${formatMoney(result.transaction.amount)}` })
       } else {
         const result = await reverseBenefitCredit(session.accessToken, action.transaction.walletId, action.transaction.transactionId, reason)
-        toast.success('Simulated benefit credit reversed.', { description: `${result.reversalTransaction.referenceNo} · Claim status: Voided` })
+        toast.success('Assistance credit reversed.', { description: `${result.reversalTransaction.referenceNo} · Claim status: Voided` })
       }
       setLedgerAction(null)
       setCreditQueueLoading(true)
@@ -394,7 +394,7 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
   const connectionStyles = connection === 'connected' ? 'bg-success-soft text-brand-green' : connection === 'connecting' ? 'bg-warning-soft text-brand-amber' : 'bg-slate-100 text-copy'
   const creditBlockers = ledgerAction?.type === 'credit' ? creditReviewBlockers(ledgerAction.claim, ledgerAction.distribution, session.user.role) : []
   const creditResultPanel = (creditResult && ledgerMode === 'events' && creditResult.distribution.distributionId === selectedId && <section ref={creditResultRef} tabIndex={-1} aria-labelledby="credit-result-heading" className="mt-6 border-l-4 border-brand-green bg-success-soft p-5 focus:outline-2 focus:outline-brand-green">
-        <h2 id="credit-result-heading" className="font-bold text-ink">Simulated credit recorded</h2>
+        <h2 id="credit-result-heading" className="font-bold text-ink">{creditResult.distribution.deliveryMode === 'PHYSICAL_CASH' ? 'Cash pickup credit recorded' : 'Simulated credit recorded'}</h2>
         <p className="mt-2 text-sm leading-6 text-copy">{beneficiaryName(creditResult.claim.beneficiary)} · {formatMoney(creditResult.transaction.amount)} · {creditResult.distribution.title}</p>
         <p className="mt-1 break-words text-sm text-copy">Reference: {creditResult.transaction.referenceNo}</p>
         <div className="mt-3 flex flex-wrap gap-3"><button type="button" onClick={() => openReceipt({ ...creditResult.transaction, walletId: creditResult.transaction.walletId || creditResult.wallet.walletId })} disabled={Boolean(loadingReceiptId)} className="ga-btn-secondary">View transaction receipt</button><a href={`/claim-accountability?distribution=${encodeURIComponent(selectedId)}&claim=${encodeURIComponent(creditResult.claim.claimId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="ga-btn-secondary">Open claim record</a><button type="button" onClick={() => { setCreditResult(null); document.getElementById('credit-queue-heading')?.focus() }} className="ga-btn-secondary">Continue with next beneficiary</button></div>
@@ -425,7 +425,7 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
 
       {view === 'ledger' && <DisputeLedgerContext session={session} distributionId={selectedId} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />}
 
-      {view === 'ledger' && <><div role="group" aria-label="Simulated ledger workspace" className="mt-6 inline-flex w-full rounded-xl border border-line bg-white p-1 shadow-sm sm:w-auto"><button type="button" aria-pressed={ledgerMode === 'events'} onClick={() => setLedgerMode('events')} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold sm:flex-none sm:px-5 ${ledgerMode === 'events' ? 'bg-brand-navy text-white' : 'text-copy hover:bg-slate-50'}`}><Icon name="ledger" className="hidden size-4 shrink-0 sm:block" />{isAdmin ? 'Distribution ledger' : 'Distribution settlement'}</button><button type="button" aria-pressed={ledgerMode === 'wallets'} onClick={() => setLedgerMode('wallets')} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold sm:flex-none sm:px-5 ${ledgerMode === 'wallets' ? 'bg-brand-navy text-white' : 'text-copy hover:bg-slate-50'}`}><Icon name="profile" className="hidden size-4 shrink-0 sm:block" />Individual wallets</button></div><div className="mt-4 flex items-start gap-3 rounded-xl border border-blue-200 bg-info-soft px-4 py-3 text-sm leading-6 text-copy"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><p><strong className="text-ink">Simulation only.</strong> These balances and transactions demonstrate system controls; no real funds are stored or moved.</p></div></>}
+      {view === 'ledger' && <><div role="group" aria-label="Assistance ledger workspace" className="mt-6 inline-flex w-full rounded-xl border border-line bg-white p-1 shadow-sm sm:w-auto"><button type="button" aria-pressed={ledgerMode === 'events'} onClick={() => setLedgerMode('events')} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold sm:flex-none sm:px-5 ${ledgerMode === 'events' ? 'bg-brand-navy text-white' : 'text-copy hover:bg-slate-50'}`}><Icon name="ledger" className="hidden size-4 shrink-0 sm:block" />{isAdmin ? 'Distribution ledger' : 'Distribution settlement'}</button><button type="button" aria-pressed={ledgerMode === 'wallets'} onClick={() => setLedgerMode('wallets')} className={`flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm font-bold sm:flex-none sm:px-5 ${ledgerMode === 'wallets' ? 'bg-brand-navy text-white' : 'text-copy hover:bg-slate-50'}`}><Icon name="profile" className="hidden size-4 shrink-0 sm:block" />Individual wallets</button></div><div className="mt-4 flex items-start gap-3 rounded-xl border border-blue-200 bg-info-soft px-4 py-3 text-sm leading-6 text-copy"><Icon name="info" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><p>The ledger records approved credits and recorded releases. Staff hand out cash or goods at the pickup venue. Historical simulated entries are labelled in the transaction record.</p></div></>}
 
       {view === 'live' && <Filters draft={draftFilters} setDraft={setDraftFilters} error={filterError} onApply={applyFilters} />}
 
@@ -468,13 +468,13 @@ function DswdOperationsPage({ view, session, onLogout, onNavigate, onSessionExpi
       <ConfirmationDialog
         open={Boolean(ledgerAction)}
         destructive={ledgerAction?.type === 'reverse'}
-        actionLabel={ledgerAction?.type === 'reverse' ? 'Reverse simulated credit' : 'Credit verified claim'}
+        actionLabel={ledgerAction?.type === 'reverse' ? 'Reverse credit' : 'Credit verified claim'}
         title={ledgerAction?.type === 'reverse' ? 'Reverse this benefit credit?' : 'Credit this verified claim?'}
         error={ledgerActionError}
         confirmDisabled={ledgerAction?.type === 'credit' && (Boolean(ledgerAction.loading || ledgerAction.loadError) || creditBlockers.length > 0)}
         description={ledgerAction?.type === 'reverse'
           ? `This will create a compensating ledger entry, mark the original transaction as Reversed, and void the linked claim. Amount: ${formatMoney(ledgerAction?.transaction?.amount)}.`
-          : 'Confirm the beneficiary and event below. This records a simulated wallet credit; no real funds move.'}
+          : ledgerAction?.distribution?.deliveryMode === 'PHYSICAL_CASH' ? 'Confirm the approved credit for this beneficiary. Barangay staff record the cash handover separately.' : 'Confirm the beneficiary and event. This records a simulated wallet credit.'}
         reasonLabel={ledgerAction?.type === 'reverse' ? 'Reason for reversal' : undefined}
         reasonMaxLength={255}
         onCancel={() => setLedgerAction(null)}
@@ -509,7 +509,7 @@ function LiveDashboard({ overview }) {
       <div className="mt-6 grid gap-6 xl:grid-cols-3">
         <section className="ga-card p-5" aria-labelledby="queue-monitoring-heading"><p className="ga-eyebrow">Queue monitoring</p><h2 id="queue-monitoring-heading" className="mt-1 text-lg font-extrabold text-ink">Distribution queues</h2><dl className="mt-5 space-y-4 text-sm"><DataRow label="Scheduled" value={overview.queue.scheduledCount} tone="pending" /><DataRow label="Checked in" value={overview.queue.checkedInCount} tone="success" /><DataRow label="Missed" value={overview.queue.missedCount} /><DataRow label="Capacity utilization" value={`${overview.queue.capacityUtilizationPercentage}%`} /></dl></section>
         <section className="rounded-xl border border-red-200 bg-white p-5 shadow-sm" aria-labelledby="anomalies-heading"><p className="text-xs font-bold uppercase tracking-[0.12em] text-brand-red">Fraud and anomaly watch</p><h2 id="anomalies-heading" className="mt-1 text-lg font-extrabold text-ink">Verification exceptions</h2><dl className="mt-5 space-y-4 text-sm"><DataRow label="Duplicate attempts" value={overview.anomalies.duplicateAttemptCount} tone="danger" /><DataRow label="Invalid QR attempts" value={overview.anomalies.invalidQrAttemptCount} tone="danger" /><DataRow label="Biometric no-match" value={overview.anomalies.biometricNoMatchCount} /><DataRow label="Liveness failures" value={overview.anomalies.livenessFailureCount} /></dl></section>
-        <section className="ga-card p-5" aria-labelledby="funds-heading"><p className="ga-eyebrow text-brand-green">Simulated utilization</p><h2 id="funds-heading" className="mt-1 text-lg font-extrabold text-ink">Aid ledger summary</h2><dl className="mt-5 space-y-4 text-sm"><DataRow label="Allocated" value={formatMoney(overview.fundUtilization?.allocatedAmount)} /><DataRow label="Net credited" value={formatMoney(overview.fundUtilization?.netCreditedAmount)} tone="success" /><DataRow label="Remaining" value={formatMoney(overview.fundUtilization?.remainingAmount)} tone="pending" /><DataRow label="Real funds moved" value="No" /></dl><p className="mt-4 border-t border-line pt-4 text-sm leading-5 text-muted-copy">Prototype ledger simulation only; no bank or government payment rail is connected.</p></section>
+        <section className="ga-card p-5" aria-labelledby="funds-heading"><p className="ga-eyebrow text-brand-green">Assistance balances</p><h2 id="funds-heading" className="mt-1 text-lg font-extrabold text-ink">Aid ledger summary</h2><dl className="mt-5 space-y-4 text-sm"><DataRow label="Allocated" value={formatMoney(overview.fundUtilization?.allocatedAmount)} /><DataRow label="Net credited" value={formatMoney(overview.fundUtilization?.netCreditedAmount)} tone="success" /><DataRow label="Remaining" value={formatMoney(overview.fundUtilization?.remainingAmount)} tone="pending" /></dl><p className="mt-4 border-t border-line pt-4 text-sm leading-5 text-muted-copy">Compare ledger totals with claim and handover records.</p></section>
       </div>
     </div>
   )
@@ -536,7 +536,7 @@ function LedgerDashboard({ token, onSessionExpired, distributions, selectedId, s
         </p>
         {creditOpen && <a href="#credit-queue-heading" className="ga-admin-link underline underline-offset-4">{readyCount === undefined ? 'View credit queue' : `${readyCount} ${creditSearch ? 'matching credit-ready claims' : 'ready for DSWD credit'}`}</a>}
         {funds && <>
-          <dl aria-label="Simulated event funds" className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3 sm:gap-5">
+          <dl aria-label="Event funds" className="mt-3 grid grid-cols-3 gap-2 border-t border-line pt-3 sm:gap-5">
             {(selectedDistribution.deliveryMode === 'PHYSICAL_CASH' ? [['Allocated cash', funds.allocatedAmount], ['Awaiting handover', snapshot.reconciliation?.cashAwaitingHandoverAmount], ['Cash paid out', snapshot.reconciliation?.cashPaidOutAmount]] : [['Allocated', funds.allocatedAmount], ['Net credited', funds.netCreditedAmount], ['Remaining', funds.remainingAmount]]).map(([label, amount]) =>
               <div key={label} className="min-w-0"><dt className="text-sm text-copy">{label}</dt><dd className="mt-1 break-words font-bold tabular-nums text-ink sm:text-xl">{formatMoney(amount)}</dd></div>
             )}
@@ -584,7 +584,7 @@ function CreditQueue({ data, query, onQuery, loading, error, retry, deliveryMode
   const available = ['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(deliveryMode) && distributionStatus === 'OPEN'
   return <section className="ga-card min-w-0 overflow-hidden" aria-labelledby="credit-queue-heading">
     <header className="border-b border-line p-5"><h2 id="credit-queue-heading" tabIndex={-1} className="scroll-mt-40 text-xl font-bold text-ink">Verified claims awaiting credit</h2><p className="mt-2 text-sm leading-6 text-muted-copy">Review a beneficiary's verified claim before recording the credit.</p></header>
-    {!available ? <div className="p-5 text-sm leading-6 text-copy"><h3 className="font-bold text-ink">{deliveryMode === 'PHYSICAL_GOODS' ? 'Physical release workflow' : 'Crediting unavailable'}</h3><p className="mt-2">{deliveryMode === 'PHYSICAL_GOODS' ? 'Barangay staff record the physical handover. These claims do not enter the simulated wallet queue.' : 'Verified claims can only be credited while the distribution event is open.'}</p></div> : <>
+    {!available ? <div className="p-5 text-sm leading-6 text-copy"><h3 className="font-bold text-ink">{deliveryMode === 'PHYSICAL_GOODS' ? 'Physical release workflow' : 'Crediting unavailable'}</h3><p className="mt-2">{deliveryMode === 'PHYSICAL_GOODS' ? 'Barangay staff record goods handovers in Claims and receipts.' : 'Verified claims can only be credited while the distribution event is open.'}</p></div> : <>
       <form aria-label="Search credit queue" onSubmit={(event) => { event.preventDefault(); onQuery({ search: new FormData(event.currentTarget).get('search').trim(), page: 1 }) }} className="border-b border-line p-5"><label htmlFor="credit-search" className="ga-label">Find beneficiary</label><div className="mt-2 flex flex-wrap gap-2"><div className="relative min-w-0 flex-1 basis-48"><Icon name="search" className="pointer-events-none absolute left-3 top-1/2 size-5 -translate-y-1/2 text-muted-copy" /><input key={query.search} id="credit-search" name="search" type="search" autoComplete="off" maxLength={100} defaultValue={query.search} placeholder="Name or claim ID" className="ga-input pl-11" /></div><button type="submit" disabled={loading || disabled} className="ga-btn-primary"><Icon name="search" className="size-4" />Search</button>{query.search && <button type="button" onClick={() => { onQuery({ search: '', page: 1 }); requestAnimationFrame(() => document.getElementById('credit-search')?.focus()) }} disabled={loading || disabled} className="ga-btn-secondary"><Icon name="close" className="size-4" />Clear search</button>}</div><p className="mt-2 text-xs leading-5 text-muted-copy">Search all matching claims in this event.</p></form>
       {loading ? <SkeletonRows label="Loading credit queue" /> : error ? <div role="alert" className="p-5 text-sm leading-6"><p className="font-bold">Credit queue could not be loaded</p><p className="mt-1 text-copy">{error}</p><button type="button" onClick={retry} className="ga-btn-secondary mt-3">Retry credit queue</button></div> : <>
         <p className="border-b border-line px-5 py-3 text-sm text-muted-copy" role="status">{total} {query.search ? 'matching' : 'awaiting credit'} / {total ? `${(query.page - 1) * 10 + 1}-${(query.page - 1) * 10 + claims.length} shown` : '0 shown'}</p>
@@ -637,7 +637,7 @@ function TransactionsPanel({ token, distributionId, refreshKey, onSessionExpired
     {error && <div role="alert" className="border-b border-line bg-warning-soft p-4 text-sm"><p>{transactions ? 'Showing previous results. ' : ''}{error}</p><button type="button" onClick={() => setQuery({ ...query })} className="ga-btn-secondary mt-3">Retry transactions</button></div>}
     {loading && !transactions ? <SkeletonRows label="Loading transactions" /> : transactions?.transactions.length > 0 ? (
       <TransactionTable transactions={transactions.transactions} disabled={disabled || pending} loadingReceiptId={loadingReceiptId} onReceipt={onReceipt} onReverse={onReverse} />
-    ) : !error && <div className="p-6 text-center"><p className="font-bold text-ink">No transactions found</p><p className="mt-1 text-sm text-copy">No simulated ledger entries match the selected event and filters.</p></div>}
+    ) : !error && <div className="p-6 text-center"><p className="font-bold text-ink">No transactions found</p><p className="mt-1 text-sm text-copy">No ledger entries match the selected event and filters.</p></div>}
     {pagination?.total > 0 && <>
       <nav aria-label="Transaction pages" className="flex flex-wrap items-center justify-between gap-3 border-t border-line p-4 text-sm">
         <span>Page {query.page} of {Math.max(pagination.totalPages, 1)}</span>
@@ -692,7 +692,7 @@ function TransactionTable({ transactions, disabled, loadingReceiptId, onReceipt,
       </ul>
       <div className="hidden overflow-x-auto xl:block">
         <table className="w-full min-w-[900px] border-collapse text-left text-sm">
-          <caption className="sr-only">Simulated aid ledger transactions</caption>
+          <caption className="sr-only">Assistance ledger transactions</caption>
           <thead><tr className="border-b border-line bg-slate-50 text-xs uppercase tracking-[0.08em] text-muted-copy"><th scope="col" className="px-5 py-3">Recorded</th><th scope="col" className="px-5 py-3">Reference</th><th scope="col" className="px-5 py-3">Beneficiary</th><th scope="col" className="px-5 py-3">Type</th><th scope="col" className="px-5 py-3 text-right">Amount</th><th scope="col" className="px-5 py-3">Status</th><th scope="col" className="px-5 py-3 text-right">Actions</th></tr></thead>
           <tbody className="divide-y divide-line">{transactions.map(transaction => <tr key={transaction.transactionId} className="hover:bg-slate-50">
             <td className="px-4 py-3 text-sm text-copy"><time dateTime={transaction.createdAt}>{dateFormatter.format(new Date(transaction.createdAt))} PHT</time></td>
@@ -715,6 +715,8 @@ function TransactionTable({ transactions, disabled, loadingReceiptId, onReceipt,
 function ReceiptDialog({ receipt, onClose }) {
   const dialogRef = useRef(null)
   const transaction = receipt.transaction
+  const cash = transaction.transactionType === 'CASH_HANDOVER' || transaction.distribution?.deliveryMode === 'PHYSICAL_CASH'
+  const description = cash && transaction.description === 'Verified benefit credited to the simulated wallet.' ? 'Approved cash pickup credit recorded.' : transaction.description
 
   useEffect(() => {
     dialogRef.current?.showModal()
@@ -723,12 +725,12 @@ function ReceiptDialog({ receipt, onClose }) {
   return (
     <dialog ref={dialogRef} onCancel={onClose} onClose={onClose} className="m-auto max-h-[calc(100dvh-2rem)] w-[min(42rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/55">
       <article>
-        <header className="flex items-start justify-between gap-5 border-b border-line bg-brand-navy p-5 text-white sm:p-7"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-200">{receipt.receiptVersion}</p><h2 className="mt-2 text-2xl font-extrabold">Simulated transaction receipt</h2><p className="mt-2 text-sm text-slate-300">Issued {dateFormatter.format(new Date(receipt.issuedAt))}</p></div><button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close transaction receipt" className="grid size-11 shrink-0 place-items-center rounded-lg border border-white/20 text-xl text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">×</button></header>
+        <header className="flex items-start justify-between gap-5 border-b border-line bg-brand-navy p-5 text-white sm:p-7"><div><p className="text-xs font-bold uppercase tracking-[0.14em] text-blue-200">GarantiyAid</p><h2 className="mt-2 text-2xl font-extrabold">{cash ? 'Cash pickup ledger receipt' : 'Simulated transaction receipt'}</h2><p className="mt-2 text-sm text-slate-300">Issued {dateFormatter.format(new Date(receipt.issuedAt))}</p></div><button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close transaction receipt" className="grid size-11 shrink-0 place-items-center rounded-lg border border-white/20 text-xl text-white hover:bg-white/10 focus-visible:outline-2 focus-visible:outline-white">×</button></header>
         <div className="p-5 sm:p-7">
           <div className="flex flex-col gap-4 border-b border-line pb-6 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-sm font-semibold text-muted-copy">Reference number</p><p className="mt-1 [overflow-wrap:anywhere] font-mono text-sm font-extrabold text-ink">{transaction.referenceNo}</p></div><div className="sm:text-right"><p className="text-sm font-semibold text-muted-copy">Amount</p><p className="mt-1 text-3xl font-black tabular-nums text-brand-green">{formatMoney(transaction.amount)}</p></div></div>
           <dl className="mt-6 grid gap-x-8 gap-y-5 text-sm sm:grid-cols-2"><ReceiptField label="Beneficiary" value={beneficiaryName(transaction.beneficiary)} /><ReceiptField label="Barangay" value={transaction.beneficiary?.barangay?.barangayName} /><ReceiptField label="Program" value={transaction.distribution?.program?.programName} /><ReceiptField label="Distribution" value={transaction.distribution?.title} /><ReceiptField label="Transaction type" value={humanize(transaction.transactionType)} /><ReceiptField label="Status" value={humanize(transaction.status)} /><ReceiptField label="Balance before" value={formatMoney(transaction.balanceBefore)} /><ReceiptField label="Balance after" value={formatMoney(transaction.balanceAfter)} /><ReceiptField label="Processed by" value={transaction.initiatedBy?.fullName} /><ReceiptField label="Recorded" value={dateFormatter.format(new Date(transaction.createdAt))} /></dl>
-          {transaction.description && <div className="mt-6 rounded-lg border border-line bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Ledger description</p><p className="mt-2 text-sm leading-6 text-copy">{transaction.description}</p></div>}
-          <p className="mt-6 rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Simulation disclosure:</strong> {receipt.simulation.message}</p>
+          {description && <div className="mt-6 rounded-lg border border-line bg-slate-50 p-4"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Ledger description</p><p className="mt-2 text-sm leading-6 text-copy">{description}</p></div>}
+          <p className="mt-6 rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy">{cash ? 'Use the claim receipt and release evidence to confirm physical cash handover.' : 'Simulation · No real funds transferred'}</p>
           <button type="button" onClick={() => dialogRef.current?.close()} className="ga-btn-primary mt-6 w-full">Close receipt</button>
         </div>
       </article>

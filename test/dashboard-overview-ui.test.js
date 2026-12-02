@@ -41,7 +41,7 @@ test('admin snapshot formats Philippine time and keeps unavailable figures disti
     assert.match(html, /17 Nov 2026, 8:46 pm PHT/)
     assert.match(html, /Automatic updates are unavailable\. Refresh to get the latest records\./)
     assert.match(html, /₱0\.00/)
-    assert.match(html, /Simulation only\. No real funds are transferred\./)
+    assert.match(html, /Ledger balance\. Check handover records for assistance released\./)
     assert.match(html, /href="\/reports\?report=ANOMALIES"/)
     assert.doesNotMatch(html, /Daily administration work|Administration overview/)
     const unavailable = render({ ...overview, generatedAt: 'invalid', programs: {}, distributions: {}, fundUtilization: null })

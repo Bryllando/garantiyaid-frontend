@@ -17,8 +17,8 @@ test('live biometric capture requests the front camera, cleans streams, and keep
   assert.match(source, /Upload instead/)
   assert.match(source, /aria-live="polite"/)
   assert.match(source, /role="alert"/)
-  assert.match(source, /AI recognition configured:/)
-  assert.match(source, /anti-spoofing protection/)
+  assert.match(source, /Face matching ready/)
+  assert.match(source, /checks liveness during capture/)
 })
 
 test('camera errors separate permission, device and insecure-origin failures', () => {

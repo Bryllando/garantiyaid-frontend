@@ -54,7 +54,7 @@ const scenarios = [
     evidence: 'Automated authorization checks passed',
     steps: ['Sign in as each staff role and compare the available actions.', 'Try a facilitator action against another barangay through the API.', 'Confirm denied requests make no data change.'],
     result: 'The backend enforces role and barangay scope even when a control is hidden in the web interface.',
-    remaining: 'Repeat the role walkthrough with consultation accounts and record the result.',
+    remaining: 'Check the steps with staff test accounts and record the outcome.',
     links: { SYSTEM_ADMIN: ['/admin/administration', 'Staff & barangays'], DSWD_STAFF: ['/enrollments', 'Enrollment review'], BARANGAY_FACILITATOR: ['/facilitator/queue', 'Queue & schedules'] },
   },
   {
@@ -90,7 +90,7 @@ const scenarios = [
     evidence: 'Automated worker checks passed',
     steps: ['Preview and confirm a schedule-created, changed, or cancelled notice.', 'Inspect queued, sent, and failed history.', 'Retry a failed notice and verify its final state.'],
     result: 'A stable notification record shows each delivery state; retries do not duplicate the notice.',
-    remaining: 'The local Redis queue was unavailable for the live verifier. Start Redis and the worker before UAT. SMS remains simulated.',
+    remaining: 'Check the current delivery channel and confirm receipt on a handset when SMS is enabled.',
     links: { SYSTEM_ADMIN: ['/notifications', 'SMS delivery'], DSWD_STAFF: ['/notifications', 'SMS delivery'], BARANGAY_FACILITATOR: ['/notifications', 'SMS delivery'] },
   },
 ]
@@ -115,7 +115,7 @@ function ServiceReviewPage({ session, onLogout, onNavigate }) {
         <article aria-live="polite" className="min-w-0 self-start overflow-hidden rounded-2xl border border-line bg-white shadow-sm">
           <div className="border-b border-line bg-slate-50 px-5 py-5 sm:px-7"><div className="flex flex-wrap items-center gap-2"><span className="rounded-full border border-line bg-white px-2.5 py-1 text-[0.7rem] font-bold uppercase tracking-wide text-muted-copy">Check {selectedIndex + 1} of {scenarios.length}</span><span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[0.7rem] font-semibold text-emerald-800">{selected.evidence}</span></div><h2 className="mt-4 text-2xl font-extrabold tracking-tight text-ink">{selected.title}</h2><p className="mt-1 text-sm text-muted-copy">{selected.handoff}</p></div>
           <div className="grid gap-8 px-5 py-6 sm:px-7 lg:grid-cols-[minmax(0,1fr)_minmax(15rem,0.75fr)]">
-            <section><h3 className="text-xs font-bold uppercase tracking-[0.12em] text-muted-copy">Walkthrough</h3><ol className="mt-4 space-y-4">{selected.steps.map((step, index) => <li key={step} className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-xs font-bold text-brand-blue">{index + 1}</span><span className="pt-0.5 text-sm leading-6 text-copy">{step}</span></li>)}</ol></section>
+            <section><h3 className="text-xs font-bold uppercase tracking-[0.12em] text-muted-copy">Review steps</h3><ol className="mt-4 space-y-4">{selected.steps.map((step, index) => <li key={step} className="flex gap-3"><span className="grid size-7 shrink-0 place-items-center rounded-full border border-line text-xs font-bold text-brand-blue">{index + 1}</span><span className="pt-0.5 text-sm leading-6 text-copy">{step}</span></li>)}</ol></section>
             <div className="space-y-4"><section className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-4"><h3 className="flex items-center gap-2 text-sm font-bold text-emerald-900"><Icon name="check" className="size-4" /> Expected record</h3><p className="mt-2 text-sm leading-6 text-copy">{selected.result}</p></section><section className="rounded-xl border border-amber-200 bg-amber-50/70 p-4"><h3 className="flex items-center gap-2 text-sm font-bold text-amber-900"><Icon name="info" className="size-4" /> Live check still needed</h3><p className="mt-2 text-sm leading-6 text-copy">{selected.remaining}</p></section></div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-4 border-t border-line px-5 py-4 sm:px-7"><p className="max-w-xl text-xs leading-5 text-muted-copy">This guide shows reviewed evidence; it does not execute tests or certify the deployed service.</p>{destination && <a href={destination[0]} onClick={(event) => { event.preventDefault(); onNavigate(destination[0]) }} className="ga-btn-secondary inline-flex items-center gap-2">Open {destination[1]} <Icon name="arrowRight" className="size-4" /></a>}</div>

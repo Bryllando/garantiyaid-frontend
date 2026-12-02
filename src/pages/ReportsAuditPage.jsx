@@ -258,7 +258,7 @@ function DistributionReports({ session, onNavigate, onSessionExpired }) {
       {current ? (
         <ReportResult snapshot={current} page={resultPage} onPage={setResultPage} disabled={busy} aiError={aiError}>
           <div className="ga-report-actions">
-            <p>The PDF includes every matching record across all pages of this report.{scope.type === 'SUMMARY' && ' Summary PDFs include claims, schedules, exceptions, and simulated fund utilization.'}</p>
+            <p>The PDF includes every matching record across all pages of this report.{scope.type === 'SUMMARY' && ' Summary PDFs include claims, schedules, exceptions, and assistance ledger totals.'}</p>
             <div>
               <button type="button" onClick={exportPdf} disabled={busy} className="ga-btn-primary"><Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download report PDF'}</button>
               <button type="button" onClick={() => loadReport(1, true)} disabled={busy} className="ga-btn-secondary"><Icon name="info" className="size-4" />{isExplaining ? <LoadingLabel>Preparing highlights...</LoadingLabel> : 'Explain with AI'}</button>
@@ -271,7 +271,7 @@ function DistributionReports({ session, onNavigate, onSessionExpired }) {
         <summary className="min-h-11 cursor-pointer py-2.5 text-sm font-bold text-brand-blue">Download full-event CSV</summary>
         <div className="border-t border-line pt-4 text-sm leading-6">
           {selected ? <><p className="font-bold text-ink">{selected.title}</p><p className="mt-1 text-muted-copy">{selected.program?.programName} / {selected.barangay?.barangayName}</p></> : <p>Choose one distribution event to download its CSV.</p>}
-          <p className="mt-3 text-copy">One row per allocated beneficiary, including schedule, claim, release, and simulated credit details. The download uses current event records.</p>
+          <p className="mt-3 text-copy">One row per allocated beneficiary, including schedule, claim, handover, and credit details. The download uses current event records.</p>
           <p className="mt-2 font-semibold text-ink">Report type, date, and status filters do not apply to this CSV.</p>
           <p className="mt-2 text-xs text-muted-copy">Government identifiers, contact details, and biometric templates are excluded.</p>
           <button type="button" onClick={exportCsv} disabled={busy || !selected} className="ga-btn-secondary mt-4">{isExporting ? <LoadingLabel>Preparing CSV...</LoadingLabel> : 'Export selected event CSV'}</button>
@@ -279,7 +279,7 @@ function DistributionReports({ session, onNavigate, onSessionExpired }) {
           {exportFeedback?.message && <div role="status" className="mt-3 text-sm text-copy"><p>{exportFeedback.message}</p><a href="/audit-logs?entity=REPORT" onClick={(event) => { event.preventDefault(); onNavigate('/audit-logs?entity=REPORT') }} className="ga-admin-link min-h-11">Review export in audit logs</a></div>}
         </div>
       </details>
-      <p className="mt-5 border-t border-line pt-4 text-xs leading-5 text-muted-copy">Capstone prototype. Reports are not COA-certified. Wallet amounts are simulated.</p>
+      <p className="mt-5 border-t border-line pt-4 text-xs leading-5 text-muted-copy">For authorized review. Use COA-certified records where certification is required.</p>
     </>
   )
 }

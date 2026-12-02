@@ -28,7 +28,7 @@ const moduleDescriptions = {
   Reports: 'Generate distribution, claim, schedule, and fund summaries.',
   'Audit logs': 'Review recorded staff and system actions.',
   'Live monitoring': 'Watch active distributions, queues, claims, and exceptions.',
-  Ledger: 'Review simulated fund utilization and transaction records.',
+  Ledger: 'Review assistance ledger totals and transaction records.',
   'Queue & schedules': 'Find a scheduled beneficiary and continue their required claim checks.',
   'QR verification': 'Validate single-use claim references at distribution sites.',
   Notifications: 'Monitor SMS processing and follow up on failed reminders.',
@@ -40,7 +40,7 @@ const moduleDescriptions = {
 const roleContent = {
   DSWD_STAFF: {
     heading: 'DSWD overview',
-    description: 'Enrollment reviews, distributions, and simulated aid records across authorized barangays.',
+    description: 'Enrollment reviews, distributions, and assistance records across authorized barangays.',
     primary: { label: 'Open live monitoring', href: '/dswd/live-dashboard' },
   },
   BARANGAY_FACILITATOR: {
@@ -92,7 +92,7 @@ function dashboardMetrics(overview, role) {
 
 function attentionFor(overview, role) {
   if (role === 'BARANGAY_FACILITATOR' && overview.beneficiaries.verifiedBeneficiaryCount > 0) {
-    return { title: `Verified claims awaiting assistance: ${formatCount(overview.beneficiaries.verifiedBeneficiaryCount)}`, description: 'Record physical handovers after checking the claim. DSWD handles simulated wallet credits.', action: ['Review verified claims', '/claim-accountability?status=VERIFIED'] }
+    return { title: `Verified claims awaiting assistance: ${formatCount(overview.beneficiaries.verifiedBeneficiaryCount)}`, description: 'Check the verified claim and record the required credit or handover.', action: ['Review verified claims', '/claim-accountability?status=VERIFIED'] }
   }
   if (role === 'DSWD_STAFF' && overview.distributions.upcomingDistributionCount > 0) {
     return { title: `Upcoming distributions: ${formatCount(overview.distributions.upcomingDistributionCount)}`, description: 'Review scheduled events, queues, and claims in live monitoring.', action: ['View distributions', '/dswd/live-dashboard'] }
@@ -291,7 +291,7 @@ function DashboardPage({ session, onLogout, onNavigate, onSessionExpired }) {
             <header><h2 id="handoff-heading"><Icon name="people" />Who handles the next step</h2></header>
             <dl className="grid divide-y divide-line text-sm md:grid-cols-3 md:divide-x md:divide-y-0">
               <div className="p-4"><dt className="font-semibold text-ink"><Icon name="office" />Barangay staff</dt><dd className="mt-2 leading-6 text-copy">Register and update residents, submit enrollment documents, record face consent and enrollment, assist claim checks, and record physical release.</dd></div>
-              <div className="p-4"><dt className="font-semibold text-ink"><Icon name="enrollments" />DSWD</dt><dd className="mt-2 leading-6 text-copy">Review eligibility and enrollment, verify claims, and record simulated wallet credits. Refer review concerns to DSWD.</dd></div>
+              <div className="p-4"><dt className="font-semibold text-ink"><Icon name="enrollments" />DSWD</dt><dd className="mt-2 leading-6 text-copy">Review eligibility and enrollment, verify claims, and record authorized assistance credits. Refer review concerns to DSWD.</dd></div>
               <div className="p-4"><dt className="font-semibold text-ink"><Icon name="distributions" />Admin</dt><dd className="mt-2 leading-6 text-copy">Set up events, allocations and sessions, review claim credentials, and close events. Barangay staff can adjust assigned schedules while an event is still a draft.</dd></div>
             </dl>
           </section>

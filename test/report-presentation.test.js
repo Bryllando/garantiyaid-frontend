@@ -25,6 +25,9 @@ test('claims distinguish physical handover evidence from completed simulated cre
   assert.equal(recorded(wallet.data.claims.at(-1)), 'Not recorded')
   const physical = reportFixture({ type: 'CLAIMS', distributionId: `${reportEvent.distributionId.slice(0, -1)}2` })
   assert.match(recorded(physical.data.claims[0]), /QA Facilitator.*\nRELEASE-LOG-1/)
+  const cash = { ...physical.data.claims[0], deliveryMode: 'PHYSICAL_CASH' }
+  assert.match(recorded(cash), /QA Facilitator.*\nRELEASE-LOG-1/)
+  assert.equal(recorded({ ...cash, releasedAt: null }), 'Not recorded')
 })
 
 test('filtered claim and schedule PDFs explain why status totals differ from matching records', () => {
@@ -65,7 +68,7 @@ test('the fund explanation formats ledger amounts, distinguishes zero from unava
   report.data.totals = { allocatedAmount: '6514.00', netCreditedAmount: '0.00', remainingAmount: '6514.00' }
   report.data.pagination.total = 10
   const explanation = reportExplanation({ scope, report })
-  assert.equal(explanation.finding, '₱6,514.00 remains in the simulated allocation.')
+  assert.equal(explanation.finding, '₱6,514.00 remains in the assistance ledger.')
   assert.deepEqual(explanation.table.rows.map(([, value]) => value), ['₱6,514.00', '₱0.00', '₱6,514.00'])
   assert.deepEqual(explanation.details, [['Event', 'All authorized distributions'], ['Date range', '1–17 November 2026'], ['Status filter', 'Closed']])
   assert.match(explanation.context, /all 10 matching distribution events/)
@@ -113,4 +116,8 @@ test('other report explanations use their own findings, with simulation notes wh
   const physical = reportExplanation({ scope, report: reportFixture(scope) })
   assert.match(physical.paragraphs[0], /physical handover/)
   assert.equal(physical.simulation, undefined)
+  const fixture = reportFixture(scope)
+  const cash = { ...fixture, data: { ...fixture.data, distribution: { ...fixture.data.distribution, deliveryMode: 'PHYSICAL_CASH' } } }
+  assert.match(reportDefinition('SUMMARY', cash.data).notice, /staff record cash handovers separately/)
+  assert.equal(reportExplanation({ scope, report: cash }).simulation, undefined)
 })

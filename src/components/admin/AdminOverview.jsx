@@ -102,7 +102,7 @@ export default function AdminOverview({ session, overview, draftEvents, draftErr
       <dl className="ga-overview-follow-up-grid">
         <div><dt><Icon name="clock" className="size-4" />Unclaimed allocations</dt><dd className="ga-overview-total">{number.format(overview.beneficiaries.unclaimedAllocationCount)}</dd><dd><p>Pending or allocated assistance not yet recorded as received.</p><Link onNavigate={onNavigate} href="/distributions/manage">Review allocations<Icon name="arrowRight" className="size-4" /></Link></dd></div>
         <div><dt><Icon name="security" className="size-4" />Duplicate claim attempts</dt><dd className="ga-overview-total">{number.format(overview.anomalies.duplicateAttemptCount)}</dd><dd><p>Repeated QR or face verification attempts.</p><Link onNavigate={onNavigate} href="/reports?report=ANOMALIES">Review verification reports<Icon name="arrowRight" className="size-4" /></Link></dd></div>
-        <div><dt><Icon name="ledger" className="size-4" />Remaining simulated allocation</dt><dd className="ga-overview-total">{overview.fundUtilization?.remainingAmount == null ? 'Unavailable' : money.format(overview.fundUtilization.remainingAmount)}</dd><dd><p>Simulation only. No real funds are transferred.</p><Link onNavigate={onNavigate} href="/dswd/ledger">Review transactions<Icon name="arrowRight" className="size-4" /></Link></dd></div>
+        <div><dt><Icon name="ledger" className="size-4" />Remaining allocation</dt><dd className="ga-overview-total">{overview.fundUtilization?.remainingAmount == null ? 'Unavailable' : money.format(overview.fundUtilization.remainingAmount)}</dd><dd><p>Ledger balance. Check handover records for assistance released.</p><Link onNavigate={onNavigate} href="/dswd/ledger">Review transactions<Icon name="arrowRight" className="size-4" /></Link></dd></div>
       </dl>
     </section>
 
@@ -116,7 +116,7 @@ export default function AdminOverview({ session, overview, draftEvents, draftErr
           ['4. Review enrollments', 'Check documents and eligibility. Approve, reject, or request corrections. You cannot approve your own submission.', '/enrollments', 'Enrollment review'],
           ['5. Prepare distribution', 'Select the program and barangay, plan sessions, assign approved beneficiaries, and schedule the queue. Open the event so approved beneficiaries can access their scheduled claim pass on mobile.', '/distributions/manage', 'Distribution events'],
           ['6. Validate claims', 'Review the QR credential and beneficiary identity, then confirm. Refer any remaining face check to the assigned Barangay Facilitator.', '/admin/verify-claims', 'Verify QR claims'],
-          ['7. Monitor and reconcile', 'Facilitators record physical handovers; DSWD records simulated wallet credits. Review receipts and resolve concerns before reconciliation.', '/claim-accountability', 'Claims and receipts'],
+          ['7. Monitor and reconcile', 'DSWD records authorized credits. Facilitators document cash and goods handovers. Review receipts and concerns before reconciliation.', '/claim-accountability', 'Claims and receipts'],
         ].map(([title, description, href, label]) => <li key={href} className="grid gap-2 p-4 sm:grid-cols-[12rem_minmax(0,1fr)_11rem]"><strong className="text-sm">{title}</strong><p className="text-sm text-copy">{description}</p><Link onNavigate={onNavigate} href={href}>{label}</Link></li>)}
       </ol>
     </details>

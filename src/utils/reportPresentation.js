@@ -36,7 +36,7 @@ const countStatus = (counts, status) => counts ? (Object.hasOwn(counts, status) 
 export function reportFinding(scope, data) {
   if (scope.type === 'FUNDS') {
     const remaining = formatReportMoney(data.totals?.remainingAmount)
-    return remaining === 'Unavailable' ? 'The remaining simulated allocation is unavailable.' : `${remaining} remains in the simulated allocation.`
+    return remaining === 'Unavailable' ? 'The remaining allocation is unavailable.' : `${remaining} remains in the assistance ledger.`
   }
   const [count, singular, plural] = {
     SUMMARY: [data.beneficiaries?.claimedCount, 'completed claim', 'completed claims'],
@@ -58,7 +58,7 @@ export function reportFinding(scope, data) {
 }
 
 function assistanceRecord(row) {
-  if (row.deliveryMode !== 'PHYSICAL_GOODS') return row.claimedAt ? `${formatReportDate(row.claimedAt)}\nSimulated wallet credit` : 'Not recorded'
+  if (row.deliveryMode !== 'PHYSICAL_GOODS' && row.deliveryMode !== 'PHYSICAL_CASH') return row.claimedAt ? `${formatReportDate(row.claimedAt)}\nSimulated wallet credit` : 'Not recorded'
   if (!row.releasedAt) return 'Not recorded'
   return `${formatReportDate(row.releasedAt)}\n${row.releasedBy?.fullName ?? 'Staff not recorded'}\n${row.releaseEvidenceReference ?? 'No evidence reference'}`
 }
@@ -78,9 +78,7 @@ export function reportDefinition(type, data, report = {}) {
         ['Handovers without quantity', formatReportNumber(data.physicalPackage.quantityNotRecordedCount)],
       ] : []),
     ],
-    notice: data.distribution.deliveryMode === 'PHYSICAL_GOODS'
-      ? 'Physical assistance release; wallet credits are not required. Recorded handovers and quantities include voided claims. Voiding does not record returned goods.'
-      : `Simulated net credited is ${formatReportMoney(data.fundUtilization?.netCreditedAmount)}. No real funds are transferred.`,
+    notice: deliverySummary(data),
   }
   if (type === 'CLAIMS') return {
     metrics: [['Matching claims', formatReportNumber(data.summary?.matchingClaimCount)], ['Claimed', formatReportNumber(countStatus(data.summary?.statusCounts, 'CLAIMED'))], ['Verified', formatReportNumber(countStatus(data.summary?.statusCounts, 'VERIFIED'))], ['Rejected or voided', formatReportNumber(data.summary?.statusCounts ? (data.summary.statusCounts.REJECTED ?? 0) + (data.summary.statusCounts.VOIDED ?? 0) : undefined)]],
@@ -111,10 +109,10 @@ export function reportDefinition(type, data, report = {}) {
     notice: 'Counts describe exception records. Retries, duplicate flags, and completed reversals may appear. Review each record and its outcome.',
   }
   return {
-    metrics: [['Allocated', formatReportMoney(data.totals.allocatedAmount)], ['Net simulated credit', formatReportMoney(data.totals.netCreditedAmount)], ['Remaining', formatReportMoney(data.totals.remainingAmount)], ['Real funds moved', 'No']],
+    metrics: [['Allocated', formatReportMoney(data.totals.allocatedAmount)], ['Net ledger credit', formatReportMoney(data.totals.netCreditedAmount)], ['Remaining', formatReportMoney(data.totals.remainingAmount)]],
     rows: data.distributions,
     columns: [['Distribution', row => text(row.distribution.title)], ['Event date', row => text(row.distribution.distributionDate)], ['Program / barangay', row => `${row.distribution.program?.programCode ?? 'Not recorded'}\n${row.distribution.barangay?.barangayName ?? 'Not recorded'}`], ['Allocated', row => formatReportMoney(row.utilization.allocatedAmount)], ['Net credited', row => formatReportMoney(row.utilization.netCreditedAmount)], ['Remaining', row => formatReportMoney(row.utilization.remainingAmount)]],
-    notice: 'Amounts describe the closed-loop prototype ledger. No real funds are transferred. Totals include all matching events.',
+    notice: 'Totals cover the assistance ledger for all matching events. Use handover records to review cash or goods actually released.',
   }
 }
 
@@ -134,7 +132,14 @@ export function orderedReportFacts(report) {
 }
 
 const calendarDate = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
-const simulationNote = 'All amounts come from the prototype’s simulated ledger.'
+const simulationNote = 'Historical wallet credits are simulated ledger entries.'
+const ledgerScope = 'Use handover records to review cash or goods actually released.'
+
+function deliverySummary(data) {
+  if (data.distribution.deliveryMode === 'PHYSICAL_GOODS') return 'Barangay staff record goods handovers. Recorded quantities include voided claims. Use the release log to review any returned goods.'
+  if (data.distribution.deliveryMode === 'PHYSICAL_CASH') return `Net assistance credited is ${formatReportMoney(data.fundUtilization?.netCreditedAmount)}. Barangay staff record cash handovers separately.`
+  return `Net simulated credit is ${formatReportMoney(data.fundUtilization?.netCreditedAmount)}. ${simulationNote}`
+}
 
 function explanationDates({ dateFrom, dateTo }) {
   const start = dateFrom && new Date(dateFrom)
@@ -172,11 +177,11 @@ export function reportExplanation({ report, scope, event }) {
     else if (eventCount === 1) context = 'The totals cover one matching distribution event.'
     else if (eventCount > 1) context = `The totals cover all ${formatReportNumber(eventCount)} matching distribution events.`
     topics = eventCount === 0 ? [] : [
-      ['funds', allocated === 'Unavailable' ? 'The total simulated allocation is unavailable.' : `The total simulated allocation was ${allocated}.`],
-      ['funds', credited === 'Unavailable' ? 'Net simulated credits are unavailable.' : `Net simulated credits totaled ${credited}, after accounting for any completed reversals.`],
+      ['funds', allocated === 'Unavailable' ? 'The total allocation is unavailable.' : `The total allocation was ${allocated}.`],
+      ['funds', credited === 'Unavailable' ? 'Net ledger credits are unavailable.' : `Net ledger credits totaled ${credited}, after accounting for any completed reversals.`],
     ]
-    if (eventCount !== 0) table = { caption: 'Simulated ledger totals', columns: ['Key figure', 'Amount'], rows: [['Total simulated allocation', allocated], ['Net simulated credits', credited], ['Remaining simulated allocation', remaining]] }
-    simulation = simulationNote
+    if (eventCount !== 0) table = { caption: 'Assistance ledger totals', columns: ['Key figure', 'Amount'], rows: [['Total allocation', allocated], ['Net ledger credits', credited], ['Remaining allocation', remaining]] }
+    simulation = ledgerScope
   } else if (scope.type === 'CLAIMS' || scope.type === 'SCHEDULES') {
     const schedules = scope.type === 'SCHEDULES'
     const noun = schedules ? 'schedules' : 'claims'
@@ -214,7 +219,7 @@ export function reportExplanation({ report, scope, event }) {
     ] }
   } else {
     const beneficiaries = data.beneficiaries ?? {}
-    const physical = data.distribution?.deliveryMode === 'PHYSICAL_GOODS'
+    const physical = ['PHYSICAL_CASH', 'PHYSICAL_GOODS'].includes(data.distribution?.deliveryMode)
     const completed = formatReportNumber(beneficiaries.claimedCount)
     if (completed !== 'Unavailable') finding = `This event has ${completed} completed ${beneficiaries.claimedCount === 1 ? 'claim' : 'claims'} on record.`
     const pending = formatReportNumber(beneficiaries.verifiedCount)
@@ -244,9 +249,9 @@ export function reportDocument(snapshot, user) {
   if (definition.rows) sections.push({ title: reportLabel(scope.type), ...definition })
   for (const [type, supporting] of Object.entries(report.supportingReports ?? {})) {
     const content = reportDefinition(type, supporting.data, supporting)
-    sections.push({ title: reportLabel(type), description: type === 'FUNDS' ? 'Fund utilization for this event. Amounts are simulated.' : `All event records. ${reportDateHelp[type] ?? ''}`, ...content })
+    sections.push({ title: reportLabel(type), description: type === 'FUNDS' ? 'Assistance ledger totals for this event.' : `All event records. ${reportDateHelp[type] ?? ''}`, ...content })
   }
-  return { title: reportLabel(scope.type), kind: scope.type, generatedAt: report.generatedAt, metadata: [...reportCoverage(scope, event), ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(report.generatedAt)]], sections, disclaimer: 'Capstone prototype. This report is not COA-certified. Wallet amounts are simulated.' }
+  return { title: reportLabel(scope.type), kind: scope.type, generatedAt: report.generatedAt, metadata: [...reportCoverage(scope, event), ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(report.generatedAt)]], sections, disclaimer: 'For authorized review. Use COA-certified records where certification is required.' }
 }
 
 export function auditDocument(exported, filters, user) {
@@ -257,6 +262,6 @@ export function auditDocument(exported, filters, user) {
       { title: 'Executive summary', metrics: [['Matching audit records', formatReportNumber(exported.total)], ['System actions', formatReportNumber(exported.auditLogs.filter(log => log.actorType === 'SYSTEM').length)], ['Report actions', formatReportNumber(exported.auditLogs.filter(log => log.entityAffected === 'REPORT').length)]], description: 'Every record matching the applied filters is included. Detail fields use the server\'s existing privacy masking.' },
       { title: 'Audit records', rows: exported.auditLogs, columns: [['Recorded', row => formatReportDate(row.createdAt)], ['Actor / staff ID', row => `${row.user?.fullName ?? humanizeReportValue(row.actorType)}\n${row.user?.employeeId ?? row.actorType}`], ['Action', row => humanizeReportValue(row.action)], ['Entity', row => text(row.entityAffected)], ['Record', row => text(row.recordId)], ['Recorded details', row => row.details == null ? 'No additional details' : JSON.stringify(row.details, null, 2)]], widths: [29, 38, 43, 24, 40, 95] },
     ],
-    disclaimer: 'Capstone prototype. Sanitized staff audit records for authorized review. This report is not COA-certified.',
+    disclaimer: 'Sanitized staff audit records for authorized review. Use COA-certified records where certification is required.',
   }
 }

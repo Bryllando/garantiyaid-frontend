@@ -151,12 +151,13 @@ function MonitoringWorkspace({ session, onLogout, onNavigate, onSessionExpired }
   const priority = ['OPEN', 'UNDER_REVIEW', 'REFERRED', 'release', 'verification', 'arrival', 'missed', 'rejected', 'voided']
   const work = rows.filter((row) => row.key !== 'completed').sort((a, b) => priority.indexOf(a.key) - priority.indexOf(b.key))
   const selectedOutsideList = event && currentList && !currentList.distributions.some((item) => item.distributionId === query.distribution)
-  const physical = event?.deliveryMode === 'PHYSICAL_GOODS'
+  const cash = event?.deliveryMode === 'PHYSICAL_CASH'
+  const physical = cash || event?.deliveryMode === 'PHYSICAL_GOODS'
   const counts = current?.summary.beneficiaries
   const figures = counts ? [
     ['Awaiting check-in', counts.scheduleStatusCounts.SCHEDULED ?? 0],
-    [physical ? 'Verified, awaiting handover' : 'Verified, awaiting simulated credit', counts.claimStatusCounts.VERIFIED ?? 0],
-    [physical ? 'Handovers recorded' : 'Completed simulated claims', physical ? (counts.physicalHandoverCount ?? counts.claimedCount) : counts.claimedCount],
+    [cash ? 'Verified cash claims awaiting release' : physical ? 'Verified, awaiting handover' : 'Verified, awaiting simulated credit', counts.claimStatusCounts.VERIFIED ?? 0],
+    [physical ? 'Handovers recorded' : 'Completed simulated claims', physical && !cash ? (counts.physicalHandoverCount ?? counts.claimedCount) : counts.claimedCount],
   ] : []
 
   return <DashboardShell breadcrumbs={['Operations', 'Distribution & funds', 'Live monitoring']} currentPath="/dswd/live-dashboard" pageTitle="Live monitoring" user={session.user} onLogout={onLogout} onNavigate={onNavigate} showAssistant={false}>
@@ -164,7 +165,7 @@ function MonitoringWorkspace({ session, onLogout, onNavigate, onSessionExpired }
       <div className="ga-page-heading"><h1 className="ga-page-title">Real-time transparency dashboard</h1><p className="ga-page-copy">Monitor distribution progress and review claims that need attention.</p></div>
       <div className="ga-page-actions">
         <button type="button" aria-disabled={listLoading || detailLoading} onClick={() => { if (!listLoading && !detailLoading) setRefresh((value) => value + 1) }} className="ga-btn-secondary aria-disabled:opacity-60"><Icon name="reset" className="size-4" />Refresh data</button>
-        {actionLink('/dswd/ledger?workspace=wallets', 'Open simulated wallets', 'ga-btn-secondary')}
+        {actionLink('/dswd/ledger?workspace=wallets', 'Open assistance ledger', 'ga-btn-secondary')}
         {query.distribution && <button type="button" aria-expanded={showEvents} aria-controls="monitor-event-list" onClick={() => setShowEvents((value) => !value)} className="ga-btn-secondary xl:hidden">{showEvents ? 'Hide events' : 'Choose event'}</button>}
       </div>
     </header>

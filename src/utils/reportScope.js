@@ -3,14 +3,14 @@ export const reportTypes = [
   ['CLAIMS', 'Claim status'],
   ['SCHEDULES', 'Queue schedules'],
   ['ANOMALIES', 'Anomaly review'],
-  ['FUNDS', 'Simulated fund utilization'],
+  ['FUNDS', 'Assistance fund utilization'],
 ]
 export const reportQuestions = {
   SUMMARY: 'What happened at this distribution event?',
   CLAIMS: 'Which claims have a recorded completion?',
   SCHEDULES: 'Who was scheduled, checked in, or marked missed?',
   ANOMALIES: 'Which recorded exceptions need a closer look?',
-  FUNDS: 'How much of the simulated allocation remains?',
+  FUNDS: 'How much remains in the assistance ledger?',
 }
 export const reportStatuses = {
   CLAIMS: ['PENDING', 'VERIFIED', 'CLAIMED', 'REJECTED', 'VOIDED'],
