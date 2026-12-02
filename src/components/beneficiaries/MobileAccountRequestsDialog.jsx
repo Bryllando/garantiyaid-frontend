@@ -15,7 +15,7 @@ const faceCheckHelp = {
   FACE_MISMATCH: 'The selfie did not match the reference. Review the submitted identity evidence and request a correction if needed.',
   LIVENESS_NOT_CONFIRMED: 'The face service could not verify that the selfie was live. Request a new selfie taken directly in the mobile app.',
   PROCESSOR_TIMEOUT: 'The face service took too long. Retry the face check with the same evidence.',
-  PHOTO_ID_UNREADABLE: 'The photo ID could not be checked. Request a clear image of the portrait side.',
+  PHOTO_ID_UNREADABLE: 'The face service could not read the portrait on the submitted photo ID.',
   SELFIE_UNREADABLE: 'The selfie could not be checked. Request a new live selfie with one clear face.',
   UNAVAILABLE: 'Retry the face check. If it stays unavailable, ask the system administrator to check the face service.',
 }
@@ -40,6 +40,10 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const targetCheck = intake?.faceCheck?.beneficiaryId === currentTarget ? intake?.faceCheck : null
   const faceReady = !account.awaitingEvidence && (!intakeId || targetCheck?.result === 'MATCHED')
   const needsSelfie = ['LIVENESS_NOT_CONFIRMED', 'SELFIE_UNREADABLE'].includes(targetCheck?.failureReason)
+  const needsPhotoId = targetCheck?.failureReason === 'PHOTO_ID_UNREADABLE'
+  const photoIdFile = intake?.files.find(file => file.isPhotoId)
+  const inPerson = !selected && !faceReady && isAdmin && account.phoneVerified && photoIdFile
+    && intake?.status === 'SUBMITTED' && ['NOT_CHECKED', 'UNAVAILABLE'].includes(intake.faceCheck?.result)
   const searchReady = results && !loading && !error && search.trim() === filters.search
   const selectedIsLinked = selected?.mobileAccount?.status === 'LINKED'
   const exactLinkedMatch = !selected && !loading && !error && results?.beneficiaries.some(person => (
@@ -72,6 +76,20 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
     event.preventDefault()
     setError(''); setLoading(true); setSelected(null)
     setFilters({ search: search.trim(), page: 1 })
+  }
+
+  function beginRegistration() {
+    onRegister(intake ? {
+      ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision,
+      ...(inPerson && { verificationMethod: 'IN_PERSON' }),
+    } : account, intake)
+  }
+
+  function requestCorrection() {
+    const target = needsSelfie ? 'selfie' : needsPhotoId ? photoIdFile?.fileId : null
+    setDecisionError('')
+    setCorrectionTargets(target ? [target] : [])
+    setDecision({ type: 'REJECT' })
   }
 
   async function checkFace() {
@@ -153,18 +171,24 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       </p>}
       {(selectedIsLinked || exactLinkedMatch) && <p className="mt-4 text-sm text-copy">{selectedIsLinked ? 'This record belongs to an existing mobile account. Use account recovery if the applicant needs access.' : 'A record with the same name and birth date already has a mobile account. Select the record to compare face evidence, or use account recovery.'}</p>}
       {intake && !exactLinkedMatch && <div className="mt-4 space-y-2">
-        <button type="button" className="ga-btn-secondary" disabled={checkingFace || !searchReady} onClick={checkFace}>{checkingFace ? 'Checking face…' : targetCheck?.result === 'UNAVAILABLE' ? 'Retry face check' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>
+        {(!needsPhotoId && !needsSelfie && targetCheck?.result !== 'MISMATCH') && (
+          <button type="button" className="ga-btn-secondary" disabled={checkingFace || !searchReady} onClick={checkFace}>{checkingFace ? 'Checking face…' : targetCheck?.result === 'UNAVAILABLE' ? 'Retry face check' : selected ? 'Check face for selected record' : 'Check face against photo ID'}</button>
+        )}
         <p id="mobile-face-check-help" role="status" className={`text-sm leading-6 ${faceReady ? 'font-semibold text-brand-green' : 'text-copy'}`}>
           {checkingFace ? 'Comparing the submitted evidence. The face service can take longer on the first check.'
             : faceReady ? targetCheck.source === 'EXISTING_FACE' ? 'Selfie matched the selected record’s face reference.' : 'Selfie matched the submitted photo ID.'
-              : faceCheckHelp[targetCheck?.failureReason] ?? faceCheckHelp[targetCheck?.result] ?? 'A successful face check is required before you can continue.'}
+              : faceCheckHelp[targetCheck?.failureReason] ?? faceCheckHelp[targetCheck?.result] ?? (inPerson ? 'Check the selfie against the photo ID, or verify the applicant in person.' : 'A successful face check is required before you can continue.')}
         </p>
+        {inPerson && !checkingFace && <p id="mobile-in-person-help" className="rounded-lg border border-blue-200 bg-info-soft p-3 text-sm leading-6 text-copy">
+          If the applicant is with you, check their original photo ID and ask them to show this request in their signed-in mobile app. Then choose Register and link beneficiary.
+        </p>}
+        {!isAdmin && !selected && !faceReady && (needsPhotoId || targetCheck?.result === 'UNAVAILABLE') && <p className="text-sm leading-6 text-copy">A System Administrator can review a new registration in person.</p>}
       </div>}
       </section>
       <div className="flex flex-col gap-2 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:justify-end">
-        <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={() => { setDecisionError(''); setCorrectionTargets(needsSelfie ? ['selfie'] : []); setDecision({ type: 'REJECT' }) }}>{needsSelfie ? 'Request new selfie' : 'Request correction'}</button>
+        <button type="button" className="ga-btn-secondary" disabled={Boolean(intakeId && !intake) || checkingFace} onClick={requestCorrection}>{needsSelfie ? 'Request new selfie' : needsPhotoId ? 'Request clearer photo ID' : 'Request correction'}</button>
         {selected && !selectedIsLinked && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => { setIdentityChecked(false); setDecisionError(''); setDecision({ type: 'LINK', person: selected }) }}><Icon name="mobile" className="size-4" />Review account link</button>}
-        {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" aria-describedby={intake ? 'mobile-face-check-help' : undefined} disabled={!faceReady || checkingFace || !searchReady} onClick={() => onRegister(intake ? { ...account, ...intake.details, barangayId: account.barangayId, intakeRevision: intake.revision } : account, intake)}>Register and link beneficiary</button>}
+        {!selected && !exactLinkedMatch && <button type="button" className="ga-btn-primary" aria-describedby={inPerson && !checkingFace ? 'mobile-in-person-help' : intake ? 'mobile-face-check-help' : undefined} disabled={(!faceReady && !inPerson) || checkingFace || !searchReady} onClick={beginRegistration}>Register and link beneficiary</button>}
       </div>
     </>}
     <ConfirmationDialog open={Boolean(decision)} onCancel={() => setDecision(null)} onConfirm={confirm} error={decisionError}

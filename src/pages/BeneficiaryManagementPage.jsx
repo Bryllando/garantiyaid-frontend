@@ -67,6 +67,7 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
   const errorRef = useRef(null)
   const bodyRef = useRef(null)
   const initialRecord = beneficiary ?? mobileRequest
+  const inPerson = mobileRequest?.verificationMethod === 'IN_PERSON'
   const [form, setForm] = useState(() => initialRecord ? {
     firstName: initialRecord.firstName ?? '', middleName: initialRecord.middleName ?? '', lastName: initialRecord.lastName ?? '',
     birthDate: initialRecord.birthDate?.slice(0, 10) ?? '', sex: initialRecord.sex ?? '', address: initialRecord.address ?? '',
@@ -162,9 +163,12 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
             {beneficiary && !isFacilitator && <div className="border-t border-line pt-5"><label htmlFor="beneficiary-status" className="ga-label">Record status</label><select id="beneficiary-status" value={form.status} onChange={event => change('status', event.target.value)} className="ga-input mt-2">{beneficiaryStatuses.slice(1).map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></div>}
           </fieldset>}
           {reviewing && mobileRequest && <fieldset disabled={isSaving} className="mt-5 space-y-4 border-t border-line pt-4">
-            <legend className="font-semibold text-ink">Staff verification</legend>
+            <legend className="font-semibold text-ink">{inPerson ? 'In-person identity review' : 'Staff verification'}</legend>
+            {inPerson && <p className="rounded-lg border border-blue-200 bg-info-soft p-3 text-sm leading-6 text-copy">
+              Check the original photo ID and the request in the applicant’s signed-in app. Save a short note describing what you checked. Mobile identity approval is a separate step before a QR claim pass can be issued.
+            </p>}
             <div><label htmlFor="beneficiary-link-evidence" className="ga-label">Evidence checked</label><textarea id="beneficiary-link-evidence" className="ga-input mt-2 min-h-24 resize-y" rows="3" required minLength={5} maxLength={2000} value={evidence} onChange={event => { setEvidence(event.target.value); setFormError('') }} /></div>
-            <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={identityChecked} required onChange={event => { setIdentityChecked(event.target.checked); setFormError('') }} /><span>I verified the person’s identity and account ownership and checked for an existing beneficiary record.</span></label>
+            <label className="flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={identityChecked} required onChange={event => { setIdentityChecked(event.target.checked); setFormError('') }} /><span>{inPerson ? 'I checked the original photo ID in person, confirmed the applicant controls this mobile account, and checked for an existing beneficiary record.' : 'I verified the person’s identity and account ownership and checked for an existing beneficiary record.'}</span></label>
           </fieldset>}
         </div>
         <footer className="flex shrink-0 flex-col-reverse gap-3 border-t border-line bg-white px-4 py-4 sm:flex-row sm:justify-end sm:px-7"><button type="button" onClick={() => { if (reviewing) { setReviewing(false); setIdentityChecked(false); setFormError('') } else dialogRef.current?.close() }} disabled={isSaving} className="ga-btn-secondary">{(reviewing || mobileRequest) && <Icon name="arrowLeft" className="size-4" />}{reviewing ? 'Change details' : mobileRequest ? 'Back to request' : 'Cancel'}</button><button type="submit" disabled={isSaving} className="ga-btn-primary">{isSaving ? <LoadingLabel>Saving...</LoadingLabel> : <>{reviewing ? mobileRequest ? 'Register and link beneficiary' : beneficiary ? 'Save changes' : 'Register beneficiary' : 'Review beneficiary details'}<Icon name={reviewing ? 'check' : 'arrowRight'} className="size-4" /></>}</button></footer>
@@ -349,6 +353,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
         const account = await reviewMobileAccount(session.accessToken, mobileRequest.accountId, {
           decision: 'REGISTER_AND_LINK', revision: mobileRequest.revision, beneficiary: payload, confirmedIdentity: true, note: evidence,
           ...(mobileRequest.intakeRevision ? { intakeRevision: mobileRequest.intakeRevision } : {}),
+          ...(mobileRequest.verificationMethod ? { verificationMethod: mobileRequest.verificationMethod } : {}),
         })
         savedId = account.beneficiaryId
         closeMobileRequests()
