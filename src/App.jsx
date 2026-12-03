@@ -13,6 +13,7 @@ import { ContentLoader, PageLoader } from './components/ui/spinner.jsx'
 
 const DashboardShell = lazy(() => import('./components/layout/DashboardShell.jsx'))
 const ReportsAuditPage = lazy(() => import('./pages/ReportsAuditPage.jsx'))
+const BurialVerificationPage = lazy(() => import('./pages/BurialVerificationPage.jsx'))
 const AdminStaffSecurityPage = lazy(() => import('./pages/AdminStaffSecurityPage.jsx'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
 const FacilitatorOperationsPage = lazy(() => import('./pages/FacilitatorOperationsPage.jsx'))
@@ -132,6 +133,8 @@ function App() {
 
   if (path === '/privacy') {
     page = <PrivacyPage />
+  } else if (path === '/verify/burial') {
+    page = <Suspense fallback={<PageLoader />}><BurialVerificationPage /></Suspense>
   } else if (path === '/forgot-password' || path === '/reset-password') {
     page = <Suspense fallback={<PageLoader label="Loading secure recovery..." />}><PasswordResetPage mode={path === '/reset-password' ? 'complete' : 'request'} /></Suspense>
   } else if (path === '/login' || (path === '/account' && !(session.accessToken && session.user))) {

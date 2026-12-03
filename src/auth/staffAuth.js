@@ -820,6 +820,15 @@ export async function requestBiometricStatus(token, beneficiaryId) {
   return data
 }
 
+export const requestMobileFaceReview = (token, beneficiaryId, signal) =>
+  requestJson(`/beneficiaries/${encodeURIComponent(beneficiaryId)}/biometrics/mobile-face`, { token, method: 'GET', signal })
+
+export const requestMobileFaceSetup = (token, beneficiaryId) =>
+  requestJson(`/beneficiaries/${encodeURIComponent(beneficiaryId)}/biometrics/mobile-face/reminder`, { token, method: 'POST' })
+
+export const verifyBurialLetter = (reference, code, signal) =>
+  requestJson(`/burial-referrals/verify${queryString({ reference, code })}`, { method: 'GET', signal })
+
 function biometricCaptureForm(file, fields = {}) {
   const body = new FormData()
   body.set('faceCapture', file)
