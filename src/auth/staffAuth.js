@@ -974,6 +974,12 @@ export async function requestBurialReferrals(token, filters = {}) {
   return data
 }
 
+export async function requestBurialOfficeOptions(token) {
+  const data = await requestJson('/burial-referrals/office-options', { token, method: 'GET' })
+  if (!Array.isArray(data?.offices) || !Array.isArray(data?.locations)) throw new Error('Unable to load saved offices and locations.')
+  return data
+}
+
 export async function requestBurialReferral(token, id) {
   const data = await requestJson(`/burial-referrals/${encodeURIComponent(id)}`, { token, method: 'GET' })
   if (!data?.referral) throw new Error('Unable to load the burial referral.')

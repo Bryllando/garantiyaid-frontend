@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
-import { getAuthErrorMessage, isSessionExpiredError, requestBurialReferral, requestBurialReferrals, reviewMobileBurialIntake } from '../../auth/staffAuth.js'
+import { getAuthErrorMessage, isSessionExpiredError, requestBurialReferrals, reviewMobileBurialIntake } from '../../auth/staffAuth.js'
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { programApplicationStatus } from '../../utils/programApplication.js'
 import { profileChangeFields } from '../../utils/profileChanges.js'
 import BeneficiaryDocumentPreview from './BeneficiaryDocumentPreview.jsx'
+import BurialOfficeFields from './BurialOfficeFields.jsx'
+import { applicantSendingOffice } from '../../utils/burialOffice.js'
 
 const detailNames = {
   firstName: 'First name', middleName: 'Middle name', lastName: 'Last name', birthDate: 'Birth date', sex: 'Sex',
@@ -12,7 +14,6 @@ const detailNames = {
   deceasedName: 'Deceased person', deathDate: 'Date of death', relationship: 'Applicant’s relationship', purpose: 'Reason for assistance',
 }
 const labels = { NOT_CHECKED: 'Waiting for face check', MATCHED: 'Face matched', MISMATCH: 'Face check did not pass', UNAVAILABLE: 'Face check unavailable', FACE_MISMATCH: 'Face did not match', LIVENESS_NOT_CONFIRMED: 'Live selfie could not be verified' }
-const officeFields = { receivingOffice: 'Receiving office', receivingAddress: 'Receiving office address', sendingOffice: 'Sending office', signatoryName: 'Signatory name', signatoryPosition: 'Signatory position' }
 const documentLabel = file => file.documentName || file.documentType.toLowerCase().replaceAll('_', ' ')
 const correctionItems = intake => [
   ...Object.entries(intake.kind === 'PROFILE_CHANGE' ? profileChangeFields : detailNames)
@@ -86,20 +87,47 @@ export function IntakeCorrectionTargets({ intake, selected, onChange }) {
 export function BurialIntakeReview({ intake, isAdmin, token, onSessionExpired, onReviewed, onNavigate }) {
   const [decision, setDecision] = useState('')
   const [targets, setTargets] = useState([])
-  const [office, setOffice] = useState({})
+  const [officeEdits, setOfficeEdits] = useState({})
   const [referrals, setReferrals] = useState(null)
+  const [referralError, setReferralError] = useState('')
   const [referralId, setReferralId] = useState('')
+  const [referralPage, setReferralPage] = useState(1)
+  const [retry, setRetry] = useState(0)
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const beneficiaryId = intake.account.beneficiaryId
+  const { deceasedName, deathDate } = intake.details
+  const office = { sendingOffice: applicantSendingOffice(intake.applicantBarangay), ...officeEdits }
+  const selectedReferral = referrals?.referrals.find(item => item.referralId === referralId)
+
   useEffect(() => {
     if (decision !== 'ATTACH' || !beneficiaryId) return
     let active = true
-    requestBurialReferrals(token, { beneficiaryId, pageSize: 100 })
-      .then(result => { if (active) setReferrals(result.referrals.filter(item => ['DRAFT', 'NEEDS_CORRECTION'].includes(item.status))) })
-      .catch(failure => { if (active) setError(getAuthErrorMessage(failure)) })
+    requestBurialReferrals(token, { beneficiaryId, deceasedName, deathDate, editableOnly: true, pageSize: 50, page: referralPage })
+      .then(result => { if (active) setReferrals(result) })
+      .catch(failure => {
+        if (!active) return
+        if (isSessionExpiredError(failure)) onSessionExpired()
+        else setReferralError(getAuthErrorMessage(failure))
+      })
     return () => { active = false }
-  }, [decision, beneficiaryId, token])
+  }, [decision, beneficiaryId, deceasedName, deathDate, referralPage, retry, token, onSessionExpired])
+
+  function refreshReferrals(page = 1) {
+    setReferrals(null)
+    setReferralError('')
+    setReferralId('')
+    setError('')
+    setReferralPage(page)
+    setRetry(value => value + 1)
+  }
+
+  function choose(action) {
+    if (decision === action) return
+    setError('')
+    if (action === 'ATTACH') refreshReferrals()
+    setDecision(action)
+  }
 
   async function review(action, fields) {
     setSaving(true)
@@ -119,27 +147,55 @@ export function BurialIntakeReview({ intake, isAdmin, token, onSessionExpired, o
   async function saveReferral(event) {
     event.preventDefault()
     if (saving) return
-    if (decision === 'CREATE') { await review('CREATE', { office }).catch(() => {}); return }
-    setSaving(true)
-    try {
-      const referral = await requestBurialReferral(token, referralId)
-      await review('ATTACH', { referralId, referralVersion: referral.version })
-    } catch (failure) {
-      if (isSessionExpiredError(failure)) onSessionExpired()
-      else setError(getAuthErrorMessage(failure))
-    } finally { setSaving(false) }
+    if (decision === 'CREATE') await review('CREATE', { office }).catch(() => {})
+    else if (selectedReferral) await review('ATTACH', { referralId, referralVersion: selectedReferral.version }).catch(() => {})
   }
 
   return <section className="space-y-5 px-4 py-5 sm:px-6">
     <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} />
     {intake.status === 'SUBMITTED' && <div className="space-y-4 border-t border-line pt-4">
-      <div className="flex flex-wrap gap-2">{beneficiaryId && <><button type="button" className="ga-btn-primary" disabled={saving} onClick={() => { setError(''); setDecision('CREATE') }}>Create referral draft</button><button type="button" className="ga-btn-secondary" disabled={saving} onClick={() => { setError(''); setDecision('ATTACH') }}>Attach to existing referral</button></>}<button type="button" className="ga-btn-secondary" onClick={() => { setError(''); setDecision('RETURN') }} disabled={saving}>Request correction</button></div>
+      <div className="flex flex-wrap gap-2">{beneficiaryId && <>
+        <button type="button" className={decision === 'ATTACH' ? 'ga-btn-secondary' : 'ga-btn-primary'} aria-pressed={decision === 'CREATE'} disabled={saving} onClick={() => choose('CREATE')}>Create referral draft</button>
+        <button type="button" className={decision === 'ATTACH' ? 'ga-btn-primary' : 'ga-btn-secondary'} aria-pressed={decision === 'ATTACH'} disabled={saving} onClick={() => choose('ATTACH')}>Add files to an existing draft</button>
+      </>}<button type="button" className="ga-btn-secondary" onClick={() => choose('RETURN')} disabled={saving}>Request correction</button></div>
       {!beneficiaryId && <p className="text-sm text-copy">Link the applicant’s beneficiary record before opening a referral.</p>}
-      {['ATTACH', 'CREATE'].includes(decision) && <form className="space-y-4 rounded-xl border border-line p-4" onSubmit={saveReferral}>
-        {decision === 'CREATE' ? <div className="grid gap-4 sm:grid-cols-2">{Object.entries(officeFields).map(([key, label]) => <label className="ga-label" key={key}>{label}<input required className="ga-input mt-1" maxLength={key === 'receivingAddress' ? 300 : 150} value={office[key] ?? ''} onChange={event => setOffice(current => ({ ...current, [key]: event.target.value }))} /></label>)}</div> : <label className="ga-label">Existing referral<select className="ga-input mt-1" required value={referralId} onChange={event => setReferralId(event.target.value)}><option value="">{referrals ? 'Choose a referral' : 'Loading referrals…'}</option>{referrals?.map(referral => <option key={referral.referralId} value={referral.referralId}>{referral.deceasedName} · {referral.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>}
-        <button className="ga-btn-primary" type="submit" disabled={saving || (decision === 'ATTACH' && !referralId)}>{saving ? 'Saving…' : decision === 'CREATE' ? 'Save draft' : 'Attach documents'}</button>
+      {['ATTACH', 'CREATE'].includes(decision) && <form className="space-y-4 rounded-xl border border-line p-4 sm:p-5" onSubmit={saveReferral}>
+        <fieldset className="min-w-0 space-y-4" disabled={saving}>
+          <legend className="font-bold text-ink">{decision === 'CREATE' ? 'New burial referral draft' : 'Add submitted documents'}</legend>
+          {decision === 'CREATE' ? <>
+            <p className="text-sm text-copy">The draft will include the submitted details and documents.</p>
+            <BurialOfficeFields token={token} values={office} onChange={patch => setOfficeEdits(current => ({ ...current, ...patch }))} onSessionExpired={onSessionExpired} />
+          </> : <>
+            <p className="text-sm leading-6 text-copy">Choose a draft for the same applicant, deceased person, and date of death. The submitted documents will be added to that referral.</p>
+            {referralError ? <div className="space-y-2">
+              <p role="alert" className="text-sm text-brand-red">{referralError}</p>
+              <button type="button" className="ga-btn-secondary" onClick={() => refreshReferrals(referralPage)}>Retry matching drafts</button>
+            </div> : !referrals ? <p role="status" className="text-sm text-muted-copy">Checking for matching drafts…</p>
+              : referrals.referrals.length === 0 ? <p className="rounded-lg border border-dashed border-line p-3 text-sm text-copy">No matching editable drafts. Choose Create referral draft to start one.</p>
+                : <div>
+                  <label htmlFor="burial-attach-referral" className="ga-label">Matching referral draft</label>
+                  <select id="burial-attach-referral" className="ga-input mt-2 min-w-0" required value={referralId} onChange={event => setReferralId(event.target.value)}>
+                    <option value="">Select a draft</option>
+                    {referrals.referrals.map(referral => <option key={referral.referralId} value={referral.referralId}>
+                      {referral.receivingOffice} · {referral.status === 'DRAFT' ? 'Draft' : 'Needs correction'} · {referral.createdAt.slice(0, 10)} · {referral.referralId.slice(0, 8).toUpperCase()}
+                    </option>)}
+                  </select>
+                  {referrals.pagination.totalPages > 1 && <div className="mt-3 flex flex-wrap items-center gap-2 text-sm text-copy">
+                    <button type="button" className="ga-btn-secondary" disabled={referralPage === 1} onClick={() => refreshReferrals(referralPage - 1)}>Previous drafts</button>
+                    <span>Page {referralPage} of {referrals.pagination.totalPages}</span>
+                    <button type="button" className="ga-btn-secondary" disabled={referralPage >= referrals.pagination.totalPages} onClick={() => refreshReferrals(referralPage + 1)}>Next drafts</button>
+                  </div>}
+                </div>}
+          </>}
+          {error && <div className="space-y-2">
+            <p role="alert" className="text-sm text-brand-red">{error}</p>
+            {decision === 'ATTACH' && <button type="button" className="ga-btn-secondary" onClick={() => refreshReferrals(referralPage)}>Refresh matching drafts</button>}
+          </div>}
+          <button className="ga-btn-primary" type="submit" disabled={saving || (decision === 'ATTACH' && !selectedReferral)}>
+            {saving ? 'Saving…' : decision === 'CREATE' ? 'Save draft' : 'Attach documents'}
+          </button>
+        </fieldset>
       </form>}
-      {error && decision !== 'RETURN' && <p role="alert" className="text-sm text-brand-red">{error}</p>}
     </div>}
     {intake.referralId && <button type="button" className="ga-btn-secondary" onClick={() => onNavigate(`/burial-referrals?referral=${encodeURIComponent(intake.referralId)}`)}><Icon name="arrowRight" className="size-4" />Open burial referral</button>}
     <ConfirmationDialog open={decision === 'RETURN'} title="Request a burial correction" description="The applicant can update and send the same request again." actionLabel="Send correction request" reasonLabel="Correction needed" error={error} onCancel={() => setDecision('')} onConfirm={note => review('RETURN', { note, targets })}>

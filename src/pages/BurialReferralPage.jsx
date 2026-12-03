@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
 import BurialReferralLetter from '../components/beneficiaries/BurialReferralLetter.jsx'
+import BurialOfficeFields from '../components/beneficiaries/BurialOfficeFields.jsx'
+import { applicantSendingOffice, burialOfficeFields } from '../utils/burialOffice.js'
 import BeneficiaryDocumentPreview from '../components/beneficiaries/BeneficiaryDocumentPreview.jsx'
 import { Icon } from '../components/ui/icon.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
@@ -10,17 +12,13 @@ import { useApiCooldown } from '../hooks/useApiCooldown.js'
 import { requestBurialReferrals, requestBurialReferral, saveBurialReferral, requestBeneficiary, requestBeneficiaryDocuments, uploadBeneficiaryDocument, reviewBeneficiaryDocument, downloadBeneficiaryDocument, isSessionExpiredError, getAuthErrorMessage } from '../auth/staffAuth.js'
 
 const labels = { DRAFT: 'Draft', IN_REVIEW: 'Awaiting review', NEEDS_CORRECTION: 'Needs correction', READY: 'Ready for signature', ISSUED: 'Issued · awaiting response', CLOSED: 'Response recorded' }
-const fields = [
+const deceasedFields = [
   ['deceasedName', 'Deceased person’s full name', 150, 'profile', 'Full name shown in the supporting record'],
   ['deathDate', 'Date of death', 10, 'calendar'],
   ['relationship', 'Applicant’s relationship to the deceased', 100, 'people', 'Choose a suggestion or enter the relationship', 'Choose a suggested relationship or type another.'],
-  ['sendingOffice', 'Sending office', 150, 'office', 'Official name of the sending office', 'Prefilled from the applicant’s Barangay. Confirm the official sending office.'],
-  ['receivingOffice', 'Receiving office', 150, 'office', 'Official name of the receiving office', 'Enter the office name only. Confirm it with the receiving office.'],
-  ['receivingAddress', 'Receiving office address', 300, 'location', 'Street, barangay, and city / municipality', 'Enter the receiving office’s location, not an officer’s name.'],
-  ['signatoryName', 'Authorized signatory’s name', 150, 'pen', 'Full name of the designated signing officer', 'Enter the person authorized to sign this referral, not the office or purpose.'],
-  ['signatoryPosition', 'Signatory’s position', 150, 'idCard', 'Official position / designation', 'Enter that person’s official position. Confirm their authority with the sending office.'],
-  ['purpose', 'Purpose of referral', 1500, 'reports', 'Briefly state the request and why it is being referred.', 'Describe the request for assessment. A referral does not approve assistance or payment.'],
 ]
+const purposeField = ['purpose', 'Purpose of referral', 1500, 'reports', 'Briefly state the request and why it is being referred.', 'Describe the request for assessment. A referral does not approve assistance or payment.']
+const fields = [...deceasedFields, ...burialOfficeFields, purposeField]
 const personName = person => [person?.firstName, person?.middleName, person?.lastName].filter(Boolean).join(' ')
 const details = referral => Object.fromEntries(fields.map(([key]) => [key, key === 'deathDate' ? referral?.[key]?.slice(0, 10) ?? '' : referral?.[key] ?? '']))
 const when = value => value ? new Date(value).toLocaleString('en-PH', { timeZone: 'Asia/Manila' }) : 'Not recorded'
@@ -62,8 +60,8 @@ function ReferralField({ field, value, today, onChange }) {
   </div>
 }
 
-function ReferralEditor({ applicant, referral, documents, busy, onSave, onUpload, onCancel }) {
-  const [form, setForm] = useState(() => ({ ...details(referral), sendingOffice: referral?.sendingOffice ?? `Barangay ${applicant.barangay.barangayName}, ${applicant.barangay.city}`, attachments: referral?.attachments ?? [] }))
+function ReferralEditor({ applicant, referral, documents, busy, token, onSessionExpired, onSave, onUpload, onCancel }) {
+  const [form, setForm] = useState(() => ({ ...details(referral), sendingOffice: referral?.sendingOffice ?? applicantSendingOffice(applicant.barangay), attachments: referral?.attachments ?? [] }))
   const [documentId, setDocumentId] = useState('')
   const [label, setLabel] = useState('')
   const [uploadLabel, setUploadLabel] = useState('')
@@ -99,11 +97,14 @@ function ReferralEditor({ applicant, referral, documents, busy, onSave, onUpload
     <div className="px-4 py-5 sm:px-7">
       <div className="flex items-start gap-3 rounded-lg border border-line bg-slate-50 p-4"><Icon name="profile" className="mt-0.5 size-5 shrink-0 text-brand-blue" /><div className="min-w-0"><p className="text-xs text-muted-copy">Living applicant</p><p className="mt-1 break-words font-semibold text-ink">{personName(applicant)}</p><p className="mt-1 text-xs leading-5 text-copy">Enter the deceased person’s details below, not the applicant’s.</p></div></div>
       <form id="burial-details" onSubmit={event => { event.preventDefault(); if (!busy) void onSave(form) }} className="mt-6 space-y-6">
-        {[
-          ['Deceased person', 'profile', ['deceasedName', 'deathDate', 'relationship']],
-          ['Offices and destination', 'office', ['sendingOffice', 'receivingOffice', 'receivingAddress']],
-          ['Signatory and purpose', 'pen', ['signatoryName', 'signatoryPosition', 'purpose']],
-        ].map(([title, icon, keys], index) => <fieldset key={title} className={`min-w-0 ${index ? 'border-t border-line pt-5' : ''}`}><legend className="float-left mb-4 flex w-full items-center gap-2 text-base font-semibold text-ink"><Icon name={icon} className="size-5 text-brand-blue" />{title}</legend><div className="clear-both grid gap-x-4 gap-y-5 sm:grid-cols-2">{keys.map(key => <ReferralField key={key} field={fields.find(item => item[0] === key)} value={form[key]} onChange={change} today={today} />)}</div></fieldset>)}
+        <fieldset className="min-w-0">
+          <legend className="mb-4 flex items-center gap-2 text-base font-semibold text-ink"><Icon name="profile" className="size-5 text-brand-blue" />Deceased person</legend>
+          <div className="grid gap-4 sm:grid-cols-2">{deceasedFields.map(field => <ReferralField key={field[0]} field={field} value={form[field[0]]} onChange={change} today={today} />)}</div>
+        </fieldset>
+        <div className="border-t border-line pt-5">
+          <BurialOfficeFields token={token} values={form} onChange={patch => setForm(current => ({ ...current, ...patch }))} onSessionExpired={onSessionExpired} />
+        </div>
+        <div className="border-t border-line pt-5"><ReferralField field={purposeField} value={form.purpose} onChange={change} /></div>
       </form>
       <fieldset disabled={busy} className="mt-6 min-w-0 border-t border-line pt-5">
         <legend className="float-left mb-3 flex w-full items-center gap-2 text-base font-semibold"><Icon name="reports" className="size-5 text-brand-blue" />Supporting documents for this request</legend>
@@ -295,7 +296,7 @@ export default function BurialReferralPage({ session, onLogout, onNavigate, onSe
         </>}
       </section>
     </> : loading ? <SkeletonRows label="Loading referral details" className="ga-card mt-6" /> : applicant && <fieldset disabled={busy || retryPending || retryAfter > 0} className="mt-6 min-w-0">
-      {editing && canPrepare ? <ReferralEditor applicant={applicant} referral={referral} documents={documents} busy={busy} onSave={form => mutate({ ...form, ...(id ? { version: referral.version } : { beneficiaryId: applicant.beneficiaryId }) })} onUpload={file => documentTask(() => uploadBeneficiaryDocument(session.accessToken, applicant.beneficiaryId, 'OTHER', file))} onCancel={() => referral ? setEditing(false) : onNavigate('/burial-referrals')} /> : referral ? <>
+      {editing && canPrepare ? <ReferralEditor applicant={applicant} referral={referral} documents={documents} busy={busy} token={session.accessToken} onSessionExpired={onSessionExpired} onSave={form => mutate({ ...form, ...(id ? { version: referral.version } : { beneficiaryId: applicant.beneficiaryId }) })} onUpload={file => documentTask(() => uploadBeneficiaryDocument(session.accessToken, applicant.beneficiaryId, 'OTHER', file))} onCancel={() => referral ? setEditing(false) : onNavigate('/burial-referrals')} /> : referral ? <>
         <ReferralProgress status={referral.status} canPrepare={canPrepare} />
         <section className="border border-line bg-white p-5 sm:p-7"><div className="flex flex-wrap justify-between gap-3"><div><h2 className="text-xl font-semibold">{personName(applicant)}</h2><p className="mt-1 text-copy">Request concerning {referral.deceasedName}</p><p className="mt-2 break-all text-xs text-muted-copy">BR-{referral.referralId.toUpperCase()}</p></div><p className="text-sm font-semibold text-brand-blue">{labels[referral.status]}</p></div>
           {referral.reviewNote && <p className="mt-4 border-l-4 border-brand-amber bg-warning-soft p-3 text-sm">Correction requested: {referral.reviewNote}</p>}
