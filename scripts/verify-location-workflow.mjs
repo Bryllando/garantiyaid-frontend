@@ -127,7 +127,7 @@ export async function runLocationJourney({ staff, baseUrl, output, check, locati
     await as('admin', `/distributions/manage?event=${fresh.distributionId}&stage=sessions`)
     await page.getByRole('radio', { name: 'By Sitio / Purok', exact: true }).check()
     await expect(page.getByText(/eligible beneficiary needs a Sitio\/Purok/)).toBeVisible()
-    await page.getByRole('button', { name: 'Generate 1 session', exact: true }).click()
+    await page.getByRole('button', { name: 'Generate time slots', exact: true }).click()
     await expect(page.getByRole('alert')).toContainText('Update the Sitio/Purok')
     await page.screenshot({ path: resolve(output, 'missing-sitio-guidance.png'), fullPage: true })
     assert.deepEqual(errors, [])

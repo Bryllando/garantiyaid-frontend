@@ -1678,7 +1678,7 @@ export const STAFF_ROLE_LABELS = Object.freeze({
 })
 
 const overviewItem = { label: 'Overview', icon: 'overview', href: '/dashboard' }
-const qrVerificationItem = { label: 'QR verification', section: 'Distribution day', icon: 'qr', preserveDistribution: true }
+const qrVerificationItem = { label: 'QR verification', icon: 'qr', preserveDistribution: true }
 const manualIdentityItem = { label: 'Manual identity review', icon: 'idCard', href: '/manual-verification', preserveDistribution: true }
 
 const dashboardNavigation = Object.freeze({
@@ -1691,9 +1691,10 @@ const dashboardNavigation = Object.freeze({
       { label: 'Biometric records', href: '/biometrics' },
     ] },
     { label: 'Assistance programs', icon: 'programs', href: '/programs' },
-    { ...qrVerificationItem, href: '/admin/verify-claims' },
+    { ...qrVerificationItem, section: 'Distribution day', href: '/admin/verify-claims' },
     { label: 'Distributions', icon: 'distributions', children: [
       { label: 'Distribution events', href: '/distributions/manage' },
+      { label: 'AI distribution scheduler', href: '/admin/distribution-scheduler', preserveDistribution: true },
       { label: 'Queue and schedules', href: '/admin/schedules', preserveDistribution: true },
       { label: 'Live monitoring', href: '/dswd/live-dashboard' },
       { label: 'Claims and receipts', href: '/claim-accountability' },
@@ -1720,7 +1721,7 @@ const dashboardNavigation = Object.freeze({
       { label: 'Beneficiaries', href: '/beneficiaries' },
       { label: 'Burial referrals', href: '/burial-referrals' },
     ] },
-    { ...qrVerificationItem, href: '/dswd/verify-claims' },
+    { ...qrVerificationItem, section: 'Distribution day', href: '/dswd/verify-claims' },
     manualIdentityItem,
     { label: 'Identity & claims', icon: 'biometrics', children: [
       { label: 'Biometric identity', href: '/biometrics' },
@@ -1750,10 +1751,10 @@ const dashboardNavigation = Object.freeze({
       { label: 'Biometric identity', href: '/biometrics' },
       { label: 'Assistance programs', href: '/programs' },
     ] },
+    { label: 'AI distribution scheduler', section: 'Distribution day', icon: 'calendar', href: '/facilitator/schedules' },
     { ...qrVerificationItem, href: '/facilitator/qr-verification' },
     manualIdentityItem,
     { label: 'Distribution operations', icon: 'queue', children: [
-      { label: 'AI distribution scheduler', href: '/facilitator/schedules' },
       { label: 'Queue & schedules', href: '/facilitator/queue', preserveDistribution: true },
       { label: 'Releases & receipts', href: '/claim-accountability' },
     ] },

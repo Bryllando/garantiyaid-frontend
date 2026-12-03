@@ -261,15 +261,19 @@ test('dashboard navigation is limited to the signed-in staff role', () => {
   assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Beneficiaries').children.map(({ label }) => label), ['Beneficiary records', 'Burial referrals', 'Enrollment review', 'Biometric records'])
   for (const role of ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR']) assert.equal(linksFor(role).find(({ label }) => label === 'Burial referrals').href, '/burial-referrals')
   assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Reports and audit').children.map(({ label }) => label), ['Reports', 'Audit logs'])
-  assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Distributions').children.map(({ label }) => label), ['Distribution events', 'Queue and schedules', 'Live monitoring', 'Claims and receipts'])
+  assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Distributions').children.map(({ label }) => label), ['Distribution events', 'AI distribution scheduler', 'Queue and schedules', 'Live monitoring', 'Claims and receipts'])
   assert.ok(!linksFor('SYSTEM_ADMIN').some(({ href }) => href === '/service-review'))
   assert.deepEqual(dswdLabels, ['Overview', 'Programs & enrollment', 'QR verification', 'Manual identity review', 'Identity & claims', 'Distribution & funds', 'Reports & review', 'Notifications & support', 'Staff Assistant'])
-  assert.deepEqual(facilitatorLabels, ['Overview', 'Beneficiary services', 'QR verification', 'Manual identity review', 'Distribution operations', 'Notifications & support', 'Staff Assistant'])
+  assert.deepEqual(facilitatorLabels, ['Overview', 'Beneficiary services', 'AI distribution scheduler', 'QR verification', 'Manual identity review', 'Distribution operations', 'Notifications & support', 'Staff Assistant'])
   for (const role of ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR']) {
     const nav = getDashboardNavigation(role)
-    assert.equal(nav.find(({ label }) => label === 'QR verification').section, 'Distribution day')
+    const firstDistributionTool = role === 'BARANGAY_FACILITATOR' ? 'AI distribution scheduler' : 'QR verification'
+    assert.equal(nav.find(({ label }) => label === firstDistributionTool).section, 'Distribution day')
     assert.equal(nav.some(({ href }) => href === '/manual-verification'), role !== 'SYSTEM_ADMIN')
   }
+  assert.equal(linksFor('SYSTEM_ADMIN').find(({ label }) => label === 'AI distribution scheduler').href, '/admin/distribution-scheduler')
+  assert.equal(facilitatorLinks.find(({ label }) => label === 'AI distribution scheduler').href, '/facilitator/schedules')
+  assert.ok(!dswdLinks.some(({ label }) => label === 'AI distribution scheduler'))
   for (const label of ['Ledger', 'Enrollment review', 'Assistance programs', 'SMS delivery', 'Claim accountability', 'Help cases']) assert.ok(dswdLinks.some((item) => item.label === label))
   for (const label of ['Assistance programs', 'SMS delivery', 'QR verification', 'Manual identity review', 'Enrollments', 'Releases & receipts', 'Help cases']) assert.ok(facilitatorLinks.some((item) => item.label === label))
   assert.equal(dswdLinks.find(({ label }) => label === 'Live monitoring').href, '/dswd/live-dashboard')

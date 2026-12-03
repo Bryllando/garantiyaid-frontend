@@ -30,7 +30,7 @@ try {
     const saves = []
     const facilitator = role === 'BARANGAY_FACILITATOR'
     const readOnly = role === 'DSWD_STAFF'
-    let previews = 0, saved = false, generated = !facilitator, movedSlotId, smsQueued = false
+    let previews = 0, saved = false, generated = readOnly, movedSlotId, smsQueued = false
     const slotData = () => ({
       slots: generated ? slots : [],
       summary: { matchingSlotCount: generated ? slots.length : 0, matchingCapacity: generated ? slots.reduce((sum, slot) => sum + slot.capacity, 0) : 0, sessionCount: Number(generated) },
@@ -42,33 +42,38 @@ try {
       const request = route.request(), url = new URL(request.url()), path = url.pathname.replace('/api/v1', '')
       const respond = data => route.fulfill({ json: { success: true, data } })
       if (path === '/distributions/event-1/slots/generate' && request.method() === 'POST') {
-        assert.equal(facilitator, true)
+        assert.equal(readOnly, false)
         assert.equal(request.postDataJSON().sessions[0].date, event.distributionDate)
         generated = true
         return respond(slotData())
       }
       if (path === '/distributions/event-1/slots/slot-1' && request.method() === 'PATCH') {
-        assert.equal(facilitator, true)
+        assert.equal(readOnly, false)
         slots[0].capacity = request.postDataJSON().capacity
         assert.equal(slots[0].capacity, 2)
         return respond({ slot: slots[0] })
       }
       if (path === '/distributions/event-1/schedules/schedule-0/reschedule') {
-        assert.equal(facilitator, true)
+        assert.equal(readOnly, false)
         movedSlotId = request.postDataJSON().slotId
         assert.equal(movedSlotId, 'slot-1')
         return respond({ schedule: { scheduleId: 'schedule-0' } })
       }
       if (path === '/schedules/schedule-0/notifications/preview') {
-        assert.equal(facilitator, true)
+        assert.equal(readOnly, false)
         return respond({ scheduleId: 'schedule-0', distributionId: event.distributionId, message: 'Fixture schedule confirmation', previewHash: 'd'.repeat(64), recipientAvailable: true, recipientMasked: '+639******000', simulated: true })
       }
       if (path === '/schedules/schedule-0/notifications/enqueue') {
-        assert.equal(facilitator, true)
+        assert.equal(readOnly, false)
         assert.equal(request.postDataJSON().previewHash, 'd'.repeat(64))
         assert.ok(request.headers()['idempotency-key'])
         smsQueued = true
         return respond({ notifications: [], queuedCount: 1 })
+      }
+      if (path === '/distributions/event-1/schedules/generate') {
+        assert.equal(readOnly, false)
+        assert.ok(request.headers()['idempotency-key'])
+        return route.fulfill({ status: 409, json: { error: { message: 'Test slot rules require another covered session.' } } })
       }
       if (path.endsWith('/schedules/ai-draft')) {
         previews++
@@ -119,7 +124,7 @@ try {
     if (readOnly) {
       await expect(page.getByRole('heading', { name: 'Assigned schedules', exact: true })).toBeVisible()
       await expect(page.getByRole('cell', { name: 'Demo Beneficiary 1' })).toBeVisible()
-      for (const name of ['Generate AI draft', 'Assign remaining', 'Move', 'Send schedule SMS', 'Edit capacity']) {
+      for (const name of ['Generate time slots', 'Generate AI draft', 'Assign remaining', 'Auto-assign by slot rules', 'Reschedule', 'Send schedule SMS', 'Edit capacity']) {
         await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0)
       }
       await context.close()
@@ -128,12 +133,33 @@ try {
     if (facilitator) {
       await expect(page.getByLabel('Distribution event', { exact: true })).toHaveValue('event-open')
       await page.getByRole('link', { name: 'AI distribution scheduler', exact: true }).click()
-      await expect(page.getByRole('heading', { name: 'AI distribution scheduler', exact: true })).toBeVisible()
-      await expect(page.getByLabel('Distribution event', { exact: true })).toHaveValue('event-1')
-      await expect(page.getByRole('button', { name: 'Generate AI draft', exact: true })).toBeDisabled()
-      await page.getByRole('button', { name: 'Generate 1 session', exact: true }).click()
-      await expect(page.getByRole('button', { name: 'Assign remaining', exact: true })).toBeEnabled()
+    } else {
+      const schedulerLink = page.locator('#staff-navigation').getByRole('link', { name: 'AI distribution scheduler', exact: true })
+      await expect(schedulerLink).toHaveAttribute('href', '/admin/distribution-scheduler?distribution=event-1')
+      await page.getByRole('button', { name: 'Open AI distribution scheduler', exact: true }).click()
     }
+    await expect(page.getByRole('heading', { name: 'AI distribution scheduler', exact: true })).toBeVisible()
+    await expect(page.getByLabel('Distribution event', { exact: true })).toHaveValue('event-1')
+    const sections = page.getByRole('navigation', { name: 'Scheduler sections', exact: true })
+    for (const [text, href] of [['Time slots and capacity', '#scheduler-slots'], ['Assign appointments', '#scheduler-assignment'], ['Assigned schedules', '#queue-heading']]) {
+      await expect(sections.getByRole('link', { name: new RegExp(text) })).toHaveAttribute('href', href)
+    }
+    await expect(page.getByRole('button', { name: 'Generate AI draft', exact: true })).toBeDisabled()
+    await expect(page.getByText('Generate time slots before assigning appointments.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: 'Generate time slots', exact: true }).click()
+    const autoAssign = page.getByRole('button', { name: 'Auto-assign by slot rules', exact: true })
+    await expect(autoAssign).toBeEnabled()
+    await expect(page.getByRole('heading', { name: 'Assigned schedules', exact: true })).toBeVisible()
+    if (facilitator) {
+      for (const width of [390, 1440]) {
+        await page.setViewportSize({ width, height: 1000 })
+        await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+        await page.screenshot({ path: resolve(output, `barangay-scheduler-${width}.png`), fullPage: true })
+      }
+    }
+    await autoAssign.click()
+    await expect(page.getByRole('alert')).toContainText('Test slot rules require another covered session.')
     await page.getByRole('button', { name: 'Generate AI draft', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Review AI schedule draft' })
     await expect(dialog.getByRole('alert')).toContainText('The schedule draft request was interrupted.')
@@ -165,7 +191,7 @@ try {
     await expect(page.getByRole('main').getByText('2 appointments saved from the reviewed draft. The event is still a draft.', { exact: true })).toBeVisible()
     assert.equal(saves.length, 2)
     assert.equal(event.status, 'DRAFT')
-    if (facilitator) {
+    {
       await page.getByText('View time slots and edit capacity', { exact: true }).click()
       await page.getByRole('button', { name: /^Edit capacity for/ }).first().click()
       const capacity = page.getByRole('dialog', { name: 'Edit time-slot capacity' })
@@ -173,7 +199,7 @@ try {
       await capacity.getByRole('button', { name: 'Save capacity' }).click()
       await expect(page.getByText('Time-slot capacity updated.', { exact: false })).toBeVisible()
       const scheduleRow = page.getByRole('row').filter({ hasText: 'Demo Beneficiary 1' })
-      await scheduleRow.getByRole('button', { name: 'Move', exact: true }).click()
+      await scheduleRow.getByRole('button', { name: 'Reschedule', exact: true }).click()
       await page.getByRole('dialog', { name: 'Move Demo Beneficiary 1' }).getByRole('button', { name: 'Move beneficiary' }).click()
       await expect(page.getByText('Beneficiary moved to the selected session.', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'Send schedule SMS' }).click()
