@@ -773,6 +773,17 @@ export async function updateBeneficiary(token, beneficiaryId, beneficiary) {
   return data.beneficiary
 }
 
+export async function requestBeneficiaryDeletionPreview(token, beneficiaryId, signal) {
+  const data = await requestJson(`/beneficiaries/${encodeURIComponent(beneficiaryId)}/permanent-deletion`, { token, method: 'GET', signal })
+  if (!data?.preview?.snapshot) throw new Error('Unable to review this beneficiary for permanent deletion.')
+  return data.preview
+}
+
+export async function permanentlyDeleteBeneficiary(token, beneficiaryId, body) {
+  const data = await requestJson(`/beneficiaries/${encodeURIComponent(beneficiaryId)}`, { token, method: 'DELETE', body })
+  if (data?.deleted !== true) throw new Error('The server did not confirm the permanent deletion.')
+}
+
 export async function archiveBeneficiary(token, beneficiaryId, reason) {
   const data = await requestJson(`/beneficiaries/${beneficiaryId}/archive`, { token, body: { reason } })
   if (!data?.beneficiary) throw new Error('The server returned an unexpected beneficiary response.')

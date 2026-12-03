@@ -7,6 +7,7 @@ import DashboardShell from '../components/layout/DashboardShell.jsx'
 import BeneficiaryImportDialog from '../components/beneficiaries/BeneficiaryImportDialog.jsx'
 import MobileAccountRequestsDialog from '../components/beneficiaries/MobileAccountRequestsDialog.jsx'
 import DeleteMobileAccount from '../components/beneficiaries/DeleteMobileAccount.jsx'
+import PermanentBeneficiaryDeletion from '../components/beneficiaries/PermanentBeneficiaryDeletion.jsx'
 import { IntakeEvidence } from '../components/beneficiaries/MobileIntakeReview.jsx'
 import BeneficiaryWorkflowNav from '../components/beneficiaries/BeneficiaryWorkflowNav.jsx'
 import BeneficiaryAssistanceProgress from '../components/beneficiaries/BeneficiaryAssistanceProgress.jsx'
@@ -374,7 +375,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       setLifecycleTarget(null)
       setSelected(updated)
       setReload(value => value + 1)
-      toast.success(restoring ? 'Beneficiary restored to current records.' : 'Beneficiary removed from active records.')
+      toast.success(restoring ? 'Beneficiary restored to current records.' : 'Beneficiary archived.')
     } catch (requestError) {
       if (isSessionExpiredError(requestError)) onSessionExpired()
       setLifecycleError(getAuthErrorMessage(requestError))
@@ -589,7 +590,15 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
                       setReload(value => value + 1)
                       refreshMobileRequestCount()
                     }} />}
-                  <button type="button" onClick={() => { setLifecycleError(''); setLifecycleTarget(selected) }} className={archived ? 'ga-btn-secondary w-full shrink-0 sm:w-auto' : 'inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto'}><Icon name={archived ? 'reset' : 'trash'} className="size-4" />{archived ? 'Restore beneficiary' : 'Remove beneficiary'}</button>
+                  <button type="button" onClick={() => { setLifecycleError(''); setLifecycleTarget(selected) }} className="ga-btn-secondary w-full shrink-0 sm:w-auto"><Icon name={archived ? 'reset' : 'archive'} className="size-4" />{archived ? 'Restore beneficiary' : 'Archive beneficiary'}</button>
+                  <PermanentBeneficiaryDeletion key={selected.beneficiaryId} beneficiaryId={selected.beneficiaryId} name={fullName(selected)} token={session.accessToken}
+                    onSessionExpired={onSessionExpired} onDeleted={() => {
+                      returnToRecords()
+                      setPage(1)
+                      setReload(value => value + 1)
+                      refreshMobileRequestCount()
+                      toast.success('Beneficiary permanently deleted.')
+                    }} />
                 </div>}
               </section>
               <section aria-label="Location hierarchy" className="border-b border-line p-5"><dl className="grid gap-4 text-sm sm:grid-cols-3">{[['City', selected.barangay?.city], ['Barangay', selected.barangay?.barangayName], ['Sitio / Purok', selected.sitioPurok]].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-copy">{label}</dt><dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{value || 'Not recorded'}</dd></div>)}</dl>{needsLocationReview(selected) && <p className="mt-3 text-xs leading-5 text-brand-amber">Sitio / Purok needs location review. Its existing text is retained until staff confirm the area under this Barangay.</p>}</section>
@@ -641,8 +650,8 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       {importOpen && <BeneficiaryImportDialog accessToken={session.accessToken} user={session.user} barangays={barangays} programs={programs} onClose={() => { setImportOpen(false); setReload(value => value + 1) }} onImported={() => setReload(value => value + 1)} onSessionExpired={onSessionExpired} onNavigate={onNavigate} />}
       {formState && <BeneficiaryFormDialog key={formState.beneficiary?.beneficiaryId ?? formState.mobileRequest?.accountId ?? 'new'} beneficiary={formState.beneficiary} mobileRequest={formState.mobileRequest} intake={formState.intake} token={session.accessToken} isAdmin={session.user.role === 'SYSTEM_ADMIN'} onSessionExpired={onSessionExpired} assignedBarangay={barangays.find(item => item.barangayId === session.user.barangayId) ?? (session.user.barangay ? { ...session.user.barangay, barangayId: session.user.barangayId } : null)} barangays={barangays} isFacilitator={isFacilitator} onClose={() => setFormState(null)} onSave={saveBeneficiary} />}
       {lifecycleTarget && <ConfirmationDialog open destructive={!restoring} error={lifecycleError}
-        title={restoring ? 'Restore beneficiary?' : 'Remove beneficiary?'} actionLabel={restoring ? 'Restore beneficiary' : 'Remove beneficiary'}
-        reasonLabel={restoring ? 'Reason for restoration' : lifecycleTarget.mobileAccount?.status === 'LINKED' ? 'Reason shown to the beneficiary' : 'Reason for removal'}
+        title={restoring ? 'Restore beneficiary?' : 'Archive beneficiary?'} actionLabel={restoring ? 'Restore beneficiary' : 'Archive beneficiary'}
+        reasonLabel={restoring ? 'Reason for restoration' : lifecycleTarget.mobileAccount?.status === 'LINKED' ? 'Reason shown to the beneficiary' : 'Reason for archiving'}
         reasonMaxLength={500} onConfirm={confirmLifecycleChange} onCancel={() => setLifecycleTarget(null)}
         description={restoring
           ? `Return ${fullName(lifecycleTarget)} to the beneficiary register with their previous status. Revoked QR passes require replacement after checking claim eligibility.`

@@ -6,6 +6,8 @@ export function ConfirmationDialog({ actionLabel, children, confirmationText, co
   const errorRef = useRef(null)
   const submittingRef = useRef(false)
   const titleId = useId()
+  const reasonId = useId()
+  const confirmationId = useId()
   const [confirmation, setConfirmation] = useState('')
   const [reason, setReason] = useState('')
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -46,16 +48,16 @@ export function ConfirmationDialog({ actionLabel, children, confirmationText, co
         {children}
         {reasonLabel && (
           <div className="mt-5">
-            <label htmlFor="confirmation-reason" className="ga-label">{reasonLabel}</label>
-            <textarea id="confirmation-reason" autoFocus required minLength="5" maxLength={reasonMaxLength} rows="4" value={reason} onChange={(event) => setReason(event.target.value)} className="ga-input mt-2 min-h-28 resize-y py-3" />
+            <label htmlFor={reasonId} className="ga-label">{reasonLabel}</label>
+            <textarea id={reasonId} autoFocus required minLength="5" maxLength={reasonMaxLength} rows="4" value={reason} onChange={(event) => setReason(event.target.value)} className="ga-input mt-2 min-h-28 resize-y py-3" />
             <p className="mt-2 text-xs text-muted-copy">Use at least 5 characters. This note becomes part of the review record.</p>
           </div>
         )}
         {confirmationText && (
           <div className="mt-5">
-            <label htmlFor="confirmation-text" className="ga-label">To confirm, type <span className="font-extrabold text-ink">{confirmationText}</span></label>
-            <input id="confirmation-text" autoFocus autoComplete="off" spellCheck="false" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} aria-describedby="confirmation-text-help" className="ga-input mt-2 font-mono" />
-            <p id="confirmation-text-help" className="mt-2 text-xs leading-5 text-muted-copy">This check is case-sensitive and prevents accidental permanent deletion.</p>
+            <label htmlFor={confirmationId} className="ga-label">To confirm, type <span className="font-extrabold text-ink">{confirmationText}</span></label>
+            <input id={confirmationId} autoFocus={!reasonLabel} autoComplete="off" spellCheck="false" value={confirmation} onChange={(event) => setConfirmation(event.target.value)} aria-describedby={`${confirmationId}-help`} className="ga-input mt-2 font-mono" />
+            <p id={`${confirmationId}-help`} className="mt-2 text-xs leading-5 text-muted-copy">This check is case-sensitive and prevents accidental permanent deletion.</p>
           </div>
         )}
         {error && <p ref={errorRef} tabIndex={-1} role="alert" className="mt-5 rounded-lg border border-red-200 bg-danger-soft p-3 text-sm leading-6 text-brand-red focus:outline-2 focus:outline-brand-red">{error}</p>}
