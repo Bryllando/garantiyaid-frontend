@@ -36,7 +36,8 @@ const DswdMonitoringPage = lazy(() => import('./pages/DswdMonitoringPage.jsx'))
 const ClaimAccountabilityPage = lazy(() => import('./pages/ClaimAccountabilityPage.jsx'))
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'))
 const BurialReferralPage = lazy(() => import('./pages/BurialReferralPage.jsx'))
-const staffPaths = new Set(['/dashboard', '/account', '/assistant', '/manual-verification', '/burial-referrals', '/admin/staff-security', '/admin/administration', '/admin/schedules', '/admin/verify-claims', '/dswd/verify-claims', '/notifications', '/help-cases', '/service-review', '/biometrics', '/facilitator/queue', '/facilitator/qr-verification', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/reports', '/audit-logs', '/beneficiaries', '/enrollments', '/programs', '/distributions/manage'])
+const queuePaths = ['/admin/schedules', '/facilitator/queue', '/facilitator/schedules', '/dswd/schedules']
+const staffPaths = new Set(['/dashboard', '/account', '/assistant', '/manual-verification', '/burial-referrals', '/admin/staff-security', '/admin/administration', ...queuePaths, '/admin/verify-claims', '/dswd/verify-claims', '/notifications', '/help-cases', '/service-review', '/biometrics', '/facilitator/qr-verification', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/reports', '/audit-logs', '/beneficiaries', '/enrollments', '/programs', '/distributions/manage'])
 const staffPathsWithoutAssistant = new Set(['/service-review', '/notifications', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/queue', '/facilitator/qr-verification'])
 
 const publicTitles = {
@@ -230,11 +231,12 @@ function App() {
     ) : (
       <SessionExpiredPage onLogin={backToLogin} />
     )
-  } else if (['/admin/schedules', '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/queue', '/facilitator/qr-verification'].includes(path)) {
+  } else if ([...queuePaths, '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/qr-verification'].includes(path)) {
     page = session.accessToken && session.user ? (
       <FacilitatorOperationsPage
         key={path}
-        view={['/admin/schedules', '/facilitator/queue'].includes(path) ? 'queue' : 'qr'}
+        view={queuePaths.includes(path) ? 'queue' : 'qr'}
+        planning={path === '/facilitator/schedules'}
         session={session}
         onLogout={logout}
         onNavigate={navigate}

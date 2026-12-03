@@ -1725,6 +1725,7 @@ const dashboardNavigation = Object.freeze({
       { label: 'Claim accountability', href: '/claim-accountability' },
     ] },
     { label: 'Distribution & funds', icon: 'monitoring', children: [
+      { label: 'Assigned schedules', href: '/dswd/schedules' },
       { label: 'Live monitoring', href: '/dswd/live-dashboard' },
       { label: 'Ledger', href: '/dswd/ledger' },
     ] },
@@ -1748,6 +1749,7 @@ const dashboardNavigation = Object.freeze({
       { label: 'Assistance programs', href: '/programs' },
     ] },
     { label: 'Distribution day', icon: 'queue', children: [
+      { label: 'AI distribution scheduler', href: '/facilitator/schedules' },
       { label: 'Queue & schedules', href: '/facilitator/queue' },
       { label: 'QR verification', href: '/facilitator/qr-verification' },
       { label: 'Manual identity review', href: '/manual-verification' },
