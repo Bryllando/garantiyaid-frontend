@@ -34,7 +34,7 @@ function ProfileDetail({ label, value }) {
 }
 
 export default function PickupFaceOverview({
-  beneficiaryId, token, profile, profileError, isLoadingProfile, revision, onRefresh, onSessionExpired,
+  beneficiaryId, token, profile, profileError, isLoadingProfile, revision, canOpenStaffCapture, onRefresh, onSessionExpired,
 }) {
   const [read, setRead] = useState(null)
   const [reminder, setReminder] = useState({ sending: false })
@@ -103,6 +103,10 @@ export default function PickupFaceOverview({
     </button>}
     {reminder.message && <p role="status" className="mt-2 text-sm text-copy">{reminder.message}</p>}
     {reminder.error && <p role="alert" className="mt-2 text-sm text-brand-red">{reminder.error}</p>}
+    {canOpenStaffCapture && !isLoadingProfile && !profileError && <a href="#capture-heading"
+      className="ga-admin-link mt-2 flex min-h-11 w-fit items-center gap-2">
+      Open staff face capture<Icon name="arrowRight" className="size-4" />
+    </a>}
 
     <section className="mt-5 border-t border-line pt-4" aria-labelledby="pickup-account-heading">
       <h3 id="pickup-account-heading" className="text-sm font-bold text-ink">Account identity</h3>
