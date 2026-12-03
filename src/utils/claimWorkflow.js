@@ -62,7 +62,7 @@ export function claimWorkflow(claim, distribution, role) {
     const open = event.status === 'OPEN'
     const ready = physical && (!cash || claim.cashCreditRecorded)
     return { ...base, label: ready ? 'Ready for handover' : 'Awaiting DSWD credit', transactionLabel: ready ? 'Ready for handover' : 'Awaiting DSWD credit', owner: ready ? 'Barangay staff' : 'DSWD staff',
-      next: !open ? 'The event must be open before release or credit.' : ready ? 'The assigned Barangay Facilitator records the handover and its evidence.' : 'DSWD reviews the verified claim and authorizes its credit.',
+      next: !open ? 'The event must be open before release or credit.' : ready ? 'The assigned Barangay Facilitator confirms that the beneficiary received the assistance.' : 'DSWD reviews the verified claim and authorizes its credit.',
       canRelease: ready && open && role === 'BARANGAY_FACILITATOR',
       ...(!ready && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(role) ? { action: role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions', href: `/dswd/ledger?${scope}` } : {}),
     }

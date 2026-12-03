@@ -35,12 +35,6 @@ const reasonOptions = [
   ['RECEIPT_OR_RECORD_ERROR', 'Receipt or record contains an error'],
   ['OTHER', 'Other documented concern'],
 ]
-const releaseEvidenceOptions = [
-  ['OFFICIAL_RELEASE_LOG', 'Official release log'],
-  ['SIGNED_ACKNOWLEDGEMENT', 'Signed acknowledgment'],
-  ['PHOTO_REFERENCE', 'Photo evidence reference'],
-  ['OTHER', 'Other official evidence'],
-]
 const dateTime = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const dateOnly = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'Asia/Manila' })
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
@@ -131,13 +125,11 @@ function FileDisputeDialog({ claim, onClose, onSubmit }) {
 function PhysicalReleaseDialog({ claim, onClose, onSubmit }) {
   const dialogRef = useRef(null)
   const [pendingRelease, setPendingRelease] = useState(null)
-  const [evidenceType, setEvidenceType] = useState('OFFICIAL_RELEASE_LOG')
   const [releasedQuantity, setReleasedQuantity] = useState('')
   const packageDetails = claim.distribution
   const cash = packageDetails?.deliveryMode === 'PHYSICAL_CASH'
   const handoverAction = cash ? 'Confirm cash handover' : 'Confirm goods handover'
   const hasPackage = !cash && packageDetails?.packageQuantity != null
-  const [evidenceReference, setEvidenceReference] = useState('')
   const [notes, setNotes] = useState('')
   const [beneficiaryAcknowledged, setBeneficiaryAcknowledged] = useState(false)
   const [error, setError] = useState('')
@@ -149,15 +141,12 @@ function PhysicalReleaseDialog({ claim, onClose, onSubmit }) {
   async function submit(event) {
     event.preventDefault()
     if (!validateFields(event.currentTarget, {
-      ...(evidenceReference.trim().length < 3 || evidenceReference.trim().length > 120 ? { 'release-evidence-reference': 'Enter the official evidence reference using 3 to 120 characters.' } : {}),
       ...(hasPackage && Number(releasedQuantity) !== packageDetails.packageQuantity ? { 'released-quantity': `Enter the full handover quantity: ${packageDetails.packageQuantity} ${packageDetails.packageUnit}. Refer shortages or substitutions before completing this claim.` } : {}),
       ...(!beneficiaryAcknowledged ? { 'beneficiary-acknowledged': 'Confirm that the named beneficiary received the assistance.' } : {}),
     }, setFieldErrors)) return
     setBusy(true)
     setError('')
     const request = pendingRelease || { idempotencyKey: crypto.randomUUID(), payload: {
-        evidenceType,
-        evidenceReference: evidenceReference.trim(),
         ...(notes.trim() ? { notes: notes.trim() } : {}),
         beneficiaryAcknowledged,
         ...(hasPackage ? { releasedQuantity: Number(releasedQuantity) } : {}),
@@ -177,24 +166,20 @@ function PhysicalReleaseDialog({ claim, onClose, onSubmit }) {
   return (
     <dialog ref={dialogRef} onCancel={(event) => { event.preventDefault(); if (!busy) dialogRef.current?.close() }} onClose={onClose} aria-labelledby="physical-release-title" className="m-auto max-h-[calc(100dvh-2rem)] w-[min(44rem,calc(100%-2rem))] overflow-y-auto rounded-2xl border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/60 backdrop:backdrop-blur-[3px]">
       <form noValidate onSubmit={submit} className="p-5 sm:p-7">
-        <div className="flex items-start justify-between gap-5"><div><p className="ga-eyebrow">{[packageDetails?.program?.programName, packageDetails?.title].filter(Boolean).join(' / ') || 'Distribution handover'}</p><h2 id="physical-release-title" className="mt-2 text-2xl font-extrabold">{handoverAction}</h2><p className="mt-2 max-w-xl text-sm leading-6 text-muted-copy">Confirm the evidence from the handover. The system records who received the assistance, who released it, and the supporting evidence.</p></div><button type="button" disabled={busy} onClick={() => dialogRef.current?.close()} aria-label="Close physical release form" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button></div>
+        <div className="flex items-start justify-between gap-5"><div><p className="ga-eyebrow">{[packageDetails?.program?.programName, packageDetails?.title].filter(Boolean).join(' / ') || 'Distribution handover'}</p><h2 id="physical-release-title" className="mt-2 text-2xl font-extrabold">{handoverAction}</h2><p className="mt-2 max-w-xl text-sm leading-6 text-muted-copy">Record the handover after the beneficiary receives the assistance.</p></div><button type="button" disabled={busy} onClick={() => dialogRef.current?.close()} aria-label="Close physical release form" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button></div>
 
         <section className="mt-5 overflow-hidden rounded-xl border border-line" aria-label="Release review">
           <div className="bg-brand-navy p-4 text-white"><p className="text-xs font-bold uppercase tracking-[0.1em] text-blue-200">Verified recipient</p><p className="mt-1 text-lg font-extrabold">{beneficiaryName(claim.beneficiary)}</p></div>
           <dl className="grid gap-px bg-line text-sm sm:grid-cols-3"><div className="bg-white p-4"><dt className="text-xs font-semibold text-muted-copy">Queue</dt><dd className="mt-1 font-bold tabular-nums text-ink">#{claim.schedule.queueNumber}</dd></div><div className="bg-white p-4"><dt className="text-xs font-semibold text-muted-copy">{cash ? 'Cash to hand over' : 'Goods to hand over'}</dt><dd className="mt-1 font-bold tabular-nums text-ink">{cash ? money.format(Number(claim.allocation.amount)) : hasPackage ? `${packageDetails.packageQuantity} ${packageDetails.packageUnit} / ${packageDetails.packageName}` : 'See release log'}</dd></div><div className="bg-white p-4"><dt className="text-xs font-semibold text-muted-copy">Identity checks</dt><dd className="mt-1 font-bold text-ink">{humanize(claim.verificationMethod)}</dd></div></dl>
         </section>
 
-        {cash ? <p className="mt-5 rounded-xl border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy">Give the approved cash amount at the counter before confirming. Confirmation records this claim?s debit and issues its receipt.</p> : hasPackage ? <div className="mt-5"><label htmlFor="released-quantity" className="ga-label">Quantity handed over</label><p id="released-quantity-help" className="mt-2 text-sm leading-6 text-copy">{packageDetails.packageName}: {packageDetails.packageQuantity} {packageDetails.packageUnit} per beneficiary. Enter the actual whole-unit quantity after handover.</p><input id="released-quantity" type="number" min="1" max="10000" step="1" required disabled={busy || Boolean(pendingRelease)} value={releasedQuantity} onChange={(event) => { setReleasedQuantity(event.target.value); setFieldErrors((previous) => ({ ...previous, 'released-quantity': undefined })) }} aria-invalid={Boolean(fieldErrors['released-quantity'])} aria-describedby="released-quantity-help released-quantity-error" className="ga-input mt-2" />{fieldErrors['released-quantity'] && <p id="released-quantity-error" role="alert" className="mt-2 text-sm font-semibold text-brand-red">{fieldErrors['released-quantity']}</p>}</div> : <p className="mt-5 text-sm leading-6 text-copy">This older event has no package quantity recorded. Keep the item and quantity details in its signed release log.</p>}
-        <div className="mt-5 grid gap-5 sm:grid-cols-2">
-          <div><label htmlFor="release-evidence-type" className="ga-label">Evidence type</label><select id="release-evidence-type" disabled={busy || Boolean(pendingRelease)} value={evidenceType} onChange={(event) => setEvidenceType(event.target.value)} className="ga-input mt-2 cursor-pointer">{releaseEvidenceOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></div>
-          <div><label htmlFor="release-evidence-reference" className="ga-label">Evidence reference</label><input id="release-evidence-reference" disabled={busy || Boolean(pendingRelease)} aria-invalid={Boolean(fieldErrors['release-evidence-reference'])} aria-describedby="release-evidence-reference-help release-evidence-reference-error" required minLength={3} maxLength={120} value={evidenceReference} onChange={(event) => setEvidenceReference(event.target.value)} placeholder="Example: LOG-2026-0917-004" className="ga-input mt-2" /><p id="release-evidence-reference-help" className="mt-2 text-xs leading-5 text-muted-copy">Identify the exact signed log entry or acknowledgment, including its page and row when applicable.</p>{fieldErrors['release-evidence-reference'] && <p id="release-evidence-reference-error" role="alert" className="mt-2 text-sm font-semibold text-brand-red">{fieldErrors['release-evidence-reference']}</p>}</div>
-        </div>
+        {cash ? <p className="mt-5 rounded-xl border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy">Give the approved cash amount at the counter before confirming. Confirming records the cash release and issues the receipt.</p> : hasPackage ? <div className="mt-5"><label htmlFor="released-quantity" className="ga-label">Quantity handed over</label><p id="released-quantity-help" className="mt-2 text-sm leading-6 text-copy">{packageDetails.packageName}: {packageDetails.packageQuantity} {packageDetails.packageUnit} per beneficiary. Enter the actual whole-unit quantity after handover.</p><input id="released-quantity" type="number" min="1" max="10000" step="1" required disabled={busy || Boolean(pendingRelease)} value={releasedQuantity} onChange={(event) => { setReleasedQuantity(event.target.value); setFieldErrors((previous) => ({ ...previous, 'released-quantity': undefined })) }} aria-invalid={Boolean(fieldErrors['released-quantity'])} aria-describedby="released-quantity-help released-quantity-error" className="ga-input mt-2" />{fieldErrors['released-quantity'] && <p id="released-quantity-error" role="alert" className="mt-2 text-sm font-semibold text-brand-red">{fieldErrors['released-quantity']}</p>}</div> : <p className="mt-5 text-sm leading-6 text-copy">This older event has no package quantity on file.</p>}
         <div className="mt-5"><label htmlFor="release-notes" className="ga-label">Release notes <span className="font-normal text-muted-copy">(optional)</span></label><textarea id="release-notes" disabled={busy || Boolean(pendingRelease)} maxLength={1000} rows={3} value={notes} onChange={(event) => setNotes(event.target.value)} placeholder="Add a concise handover note. Do not enter sensitive identity data." className="ga-input mt-2 min-h-24 resize-y py-3" /></div>
 
-        <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-success-soft p-4 text-sm leading-6 text-copy"><input id="beneficiary-acknowledged" disabled={busy || Boolean(pendingRelease)} type="checkbox" aria-invalid={Boolean(fieldErrors['beneficiary-acknowledged'])} aria-describedby="beneficiary-acknowledged-error" checked={beneficiaryAcknowledged} onChange={(event) => setBeneficiaryAcknowledged(event.target.checked)} className="mt-1 size-5 shrink-0 accent-brand-green" /><span><strong className="text-ink">Handover completed.</strong> I confirm the named beneficiary received the physical assistance and the evidence reference above identifies the release record.</span></label>{fieldErrors['beneficiary-acknowledged'] && <p id="beneficiary-acknowledged-error" role="alert" className="mt-2 text-sm font-semibold text-brand-red">{fieldErrors['beneficiary-acknowledged']}</p>}
+        <label className="mt-5 flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-success-soft p-4 text-sm leading-6 text-copy"><input id="beneficiary-acknowledged" disabled={busy || Boolean(pendingRelease)} type="checkbox" aria-invalid={Boolean(fieldErrors['beneficiary-acknowledged'])} aria-describedby="beneficiary-acknowledged-error" checked={beneficiaryAcknowledged} onChange={(event) => setBeneficiaryAcknowledged(event.target.checked)} className="mt-1 size-5 shrink-0 accent-brand-green" /><span><strong className="text-ink">Handover completed.</strong> I confirm the named beneficiary received the assistance.</span></label>{fieldErrors['beneficiary-acknowledged'] && <p id="beneficiary-acknowledged-error" role="alert" className="mt-2 text-sm font-semibold text-brand-red">{fieldErrors['beneficiary-acknowledged']}</p>}
         <p className="mt-4 flex items-start gap-2 rounded-lg border border-amber-200 bg-warning-soft p-3 text-xs font-semibold leading-5 text-brand-amber"><Icon name="info" className="mt-0.5 size-4 shrink-0" />A claim can be released exactly once. Correct errors through the dispute workflow; do not create another release.</p>
         {error && <p role="alert" className="mt-4 rounded-lg border border-red-200 bg-danger-soft p-3 text-sm font-semibold text-brand-red">{error}</p>}
-        {pendingRelease && !busy && <p role="status" className="mt-3 text-sm leading-6 text-copy">The release result is unconfirmed. Retry sends the original evidence reference and the same request, so a saved release is recovered without recording another handover.</p>}
+        {pendingRelease && !busy && <p role="status" className="mt-3 text-sm leading-6 text-copy">The release result is unconfirmed. Retry to recover the same release record.</p>}
         <div className="sticky bottom-0 z-10 -mx-5 -mb-5 mt-7 flex flex-col-reverse gap-3 border-t border-line bg-white p-5 sm:-mx-7 sm:-mb-7 sm:flex-row sm:items-center sm:justify-between sm:px-7"><p className="text-xs leading-5 text-muted-copy">The system records your staff identity and Philippine timestamp.</p><div className="flex flex-col-reverse gap-3 sm:flex-row"><button type="button" disabled={busy} onClick={() => dialogRef.current?.close()} className="ga-btn-secondary">Cancel</button><button type="submit" disabled={busy} className="ga-btn-primary">{busy ? <LoadingLabel>Recording release...</LoadingLabel> : pendingRelease ? 'Retry release record' : <><Icon name="check" /> {handoverAction}</>}</button></div></div>
       </form>
     </dialog>
@@ -488,7 +473,7 @@ export default function ClaimAccountabilityPage({ session, onLogout, onNavigate,
         idempotencyKey,
       )
       toast.success('Handover recorded', {
-        description: `${beneficiaryName(data.claim.beneficiary)} · ${data.release.evidence.reference}`,
+        description: [beneficiaryName(data.claim.beneficiary), data.receipt?.receiptNo].filter(Boolean).join(' · '),
       })
       refreshRecords()
     } catch (requestError) {

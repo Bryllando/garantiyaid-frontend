@@ -32,7 +32,7 @@ try {
   const pagination = (total = 1) => ({ page: 1, pageSize: 100, total, totalPages: total ? 1 : 0 })
   const slot = { sessionLabel: 'Morning', slotStart: '2026-11-03T00:00:00Z', slotEnd: '2026-11-03T02:00:00Z', location: event.location }
   const schedule = { scheduleId: 'schedule-1', beneficiaryId: 'person-1', beneficiary, queueNumber: 1, status: 'CHECKED_IN', slot }
-  const claim = () => ({ claimId: 'claim-1', beneficiaryId: 'person-1', beneficiary, distributionId: event.distributionId, distribution: event, claimStatus, isDuplicateFlag: duplicateFlag, qrVerified: true, verificationMethod: 'QR', schedule, allocation: { amount: '500' }, disputes: [], ...(claimStatus === 'CLAIMED' ? { releasedAt: '2026-11-03T01:00:00Z', releaseMethod: 'PHYSICAL_GOODS', releaseEvidenceReference: 'LOG-001' } : {}) })
+  const claim = () => ({ claimId: 'claim-1', beneficiaryId: 'person-1', beneficiary, distributionId: event.distributionId, distribution: event, claimStatus, isDuplicateFlag: duplicateFlag, qrVerified: true, verificationMethod: 'QR', schedule, allocation: { amount: '500' }, disputes: [], ...(claimStatus === 'CLAIMED' ? { releasedAt: '2026-11-03T01:00:00Z', releaseMethod: 'PHYSICAL_GOODS' } : {}) })
   await page.context().addInitScript((barangay) => {
     sessionStorage.setItem('garantiyaid.accessToken', 'local-barangay-review')
     sessionStorage.setItem('garantiyaid.user', JSON.stringify({ userId: 'barangay-staff', role: 'BARANGAY_FACILITATOR', fullName: 'Barangay Staff', employeeId: 'BRGY-001', barangayId: barangay.barangayId, barangay, totpEnabled: true }))
@@ -66,7 +66,7 @@ try {
         return fail('Response interrupted after saving the release')
       }
       assert.deepEqual(releases[1], releases[0], 'The retry must preserve the evidence and idempotency key')
-      data = { claim: claim(), release: { evidence: { reference: 'LOG-001' } }, lifecycle: { claimStatus: 'CLAIMED' } }
+      data = { claim: claim(), release: { evidence: null }, lifecycle: { claimStatus: 'CLAIMED' } }
     } else { unhandled.push(`${request.method()} ${path}`); return route.fulfill({ status: 404, json: { error: { message: `Missing fixture: ${path}` } } }) }
     await route.fulfill({ json: { data } })
   })
@@ -147,30 +147,30 @@ try {
   await page.getByRole('link', { name: 'Review claim', exact: true }).first().click()
   await expect(page.getByRole('heading', { name: 'Maria Santos', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Issue receipt', exact: true })).toBeDisabled()
-  await page.getByRole('button', { name: 'Mark released', exact: true }).click()
-  const dialog = page.getByRole('dialog', { name: 'Record the release' })
-  await dialog.getByRole('button', { name: 'Mark assistance released', exact: true }).click()
-  assert.equal(releases.length, 0, 'Missing evidence and acknowledgment must not submit')
-  await dialog.getByLabel('Evidence reference', { exact: true }).fill('LOG-001')
+  await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Confirm goods handover' })
+  await dialog.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
+  assert.equal(releases.length, 0, 'Missing acknowledgment must not submit')
+  await expect(dialog.getByLabel('Evidence reference', { exact: true })).toHaveCount(0)
   await dialog.getByRole('checkbox').check()
   const observer = await page.context().newPage()
   await observer.setViewportSize({ width: 390, height: 900 })
   await observer.goto(`${origin}/facilitator/queue?distribution=event-1&search=Maria`)
   await expect(observer.getByText('Live', { exact: true })).toBeVisible()
   await expect(observer.getByRole('link', { name: 'Review claim', exact: true }).first()).toBeVisible()
-  await dialog.getByRole('button', { name: 'Mark assistance released', exact: true }).click()
+  await dialog.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
   await expect(observer.locator('[data-sonner-toast]')).toContainText('Physical assistance released')
   await expect(observer.getByRole('link', { name: 'View release / receipt', exact: true }).first()).toBeVisible()
   await expect(observer.getByLabel('Search beneficiary or queue number')).toHaveValue('Maria')
   await observer.screenshot({ path: `${output}/live-release-390.png`, animations: 'disabled' })
   await observer.close()
   await expect(dialog.getByRole('button', { name: 'Retry release record', exact: true })).toBeVisible()
-  await expect(dialog.getByLabel('Evidence reference', { exact: true })).toBeDisabled()
-  await expect(dialog.getByLabel('Evidence type', { exact: true })).toBeDisabled()
+  await expect(dialog.getByLabel(/Release notes/)).toBeDisabled()
+  await expect(dialog.getByRole('checkbox', { name: /Handover completed/ })).toBeDisabled()
   await screenshot('release-retry')
   await dialog.getByRole('button', { name: 'Retry release record', exact: true }).click()
   await expect(dialog).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Released', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Handed over', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Issue receipt', exact: true })).toBeEnabled()
   assert.equal(releases.length, 2)
 
@@ -178,7 +178,7 @@ try {
   claimStatus = 'PENDING'
   await page.reload()
   await expect(page.getByText('Flagged for review', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Mark released', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Confirm goods handover', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'File dispute', exact: true }).click()
   const concern = page.getByRole('dialog', { name: 'File a claim dispute' })
   await expect(concern.getByLabel('Reason', { exact: true })).toHaveValue('OTHER')

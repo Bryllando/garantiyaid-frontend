@@ -26,7 +26,7 @@ export function eventWorkRows(distribution, scheduleCounts, claimCounts, dispute
 }
 
 const issueGuidance = {
-  PHYSICAL_PACKAGE_MISMATCH: { title: 'Package evidence does not match the event', owner: 'Admin / independent reviewer', next: 'Check the signed release log and recorded package details. Preserve the original evidence and resolve the discrepancy before closure.' },
+  PHYSICAL_PACKAGE_MISMATCH: { title: 'Package evidence does not match the event', owner: 'Admin / independent reviewer', next: 'Check the handover and recorded package details. Resolve the discrepancy before closure.' },
   EVENT_CREDIT_TOTAL_MISMATCH: { title: 'Event credits do not match completed claims', owner: 'DSWD staff', next: 'Compare this event?s claims with its credits and reversals before closing.' },
   ACTIVE_CLAIM_DISPUTE: { title: 'Beneficiary concern remains open', owner: 'Independent Admin / DSWD reviewer', next: 'Complete the assigned dispute review before closing the event.' },
   FLAGGED_CLAIM: { title: 'Claim is held for review', owner: 'Independent Admin / DSWD reviewer', next: 'File or review the beneficiary concern and record a decision before closing.' },

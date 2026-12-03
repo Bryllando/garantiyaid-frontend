@@ -38,11 +38,11 @@ try {
   const slot = { slotId: 'slot-1', sessionId: 'session-1', sessionLabel: 'Morning', slotStart: '2026-10-29T00:00:00Z', slotEnd: '2026-10-29T01:00:00Z', location: 'Community hall', serviceAreas: [], capacity: 200, slotStatus: 'AVAILABLE' }
   const pagination = (total = 1, number = 1, size = 20) => ({ page: number, pageSize: size, total, totalPages: Math.ceil(total / size) })
   const schedule = () => ({ scheduleId: 'schedule-1', distributionId: event.distributionId, beneficiaryId: 'person-1', beneficiary, queueNumber: 101, status: qrVerified || biometricVerified ? 'CHECKED_IN' : 'SCHEDULED', slot: { sessionLabel: 'Morning', slotStart: '2026-10-29T00:00:00Z', slotEnd: '2026-10-29T01:00:00Z', location: event.location }, claim: claimStatus ? { claimId: 'claim-1', claimStatus } : null })
-  const claim = () => ({ claimId: 'claim-1', distributionId: event.distributionId, beneficiaryId: beneficiary.beneficiaryId, beneficiary, distribution: { ...event }, claimStatus, qrVerified, biometricVerified, signatureVerified, verificationMethod: event.verificationRequirement, schedule: schedule(), allocation: { amount: '1500', allocationStatus: 'ALLOCATED' }, disputes: [], receipt: hasReceipt ? { receiptNo: 'RECEIPT-001' } : null, ...(claimStatus === 'CLAIMED' ? { releasedAt: '2026-10-29T01:00:00Z', releasedBy: { fullName: 'Release officer' }, releaseMethod: event.deliveryMode, releaseEvidenceReference: 'LOG-001' } : {}) })
+  const claim = () => ({ claimId: 'claim-1', distributionId: event.distributionId, beneficiaryId: beneficiary.beneficiaryId, beneficiary, distribution: { ...event }, claimStatus, qrVerified, biometricVerified, signatureVerified, verificationMethod: event.verificationRequirement, schedule: schedule(), allocation: { amount: '1500', allocationStatus: 'ALLOCATED' }, disputes: [], receipt: hasReceipt ? { receiptNo: 'RECEIPT-001' } : null, ...(claimStatus === 'CLAIMED' ? { releasedAt: '2026-10-29T01:00:00Z', releasedBy: { fullName: 'Release officer' }, releaseMethod: event.deliveryMode } : {}) })
   const enrollment = () => ({ enrollmentId: 'enrollment-1', beneficiaryId: 'person-1', beneficiary: { ...beneficiary, documents }, programId: program.programId, program, status: enrollmentStatus, reviewNotes, submittedById: submittedBy, submittedBy: { fullName: 'Barangay Submitter' }, createdAt: '2026-10-29T00:00:00Z', eligibilityEvaluation: { overallStatus: 'ELIGIBLE', results: [], referenceDate: '2026-10-29' } })
   const funds = () => ({ allocatedAmount: '1500', netCreditedAmount: claimStatus === 'CLAIMED' ? '1500' : '0', remainingAmount: claimStatus === 'CLAIMED' ? '0' : '1500', reversedAmount: '0', failedAmount: '0' })
   const transaction = () => ({ transactionId: 'transaction-1', walletId: 'wallet-1', claimId: 'claim-1', referenceNo: 'SIM-001', amount: '1500', status: 'COMPLETED', transactionType: 'BENEFIT_CREDIT', beneficiary, balanceBefore: '0', balanceAfter: '1500', createdAt: '2026-10-29T01:00:00Z' })
-  const receipt = () => ({ receiptNo: 'RECEIPT-001', evidenceHash: 'fixture-hash', issuedAt: '2026-10-29T01:00:00Z', currentClaimStatus: claimStatus, snapshot: { beneficiary: { ...beneficiary, fullName: 'Maria Santos' }, distribution: { ...event, programName: program.programName, programCode: 'AID' }, assistance: { amount: '1500', deliveryMode: event.deliveryMode, evidence: { type: 'OFFICIAL_RELEASE_LOG', reference: 'LOG-001' } }, claim: claim(), service: { queueNumber: 101 }, verificationEvidence: {} } })
+  const receipt = () => ({ receiptNo: 'RECEIPT-001', evidenceHash: 'fixture-hash', issuedAt: '2026-10-29T01:00:00Z', currentClaimStatus: claimStatus, snapshot: { beneficiary: { ...beneficiary, fullName: 'Maria Santos' }, distribution: { ...event, programName: program.programName, programCode: 'AID' }, assistance: { amount: '1500', deliveryMode: event.deliveryMode, evidence: null }, claim: claim(), service: { queueNumber: 101 }, verificationEvidence: {} } })
   await page.addInitScript(() => {
     const role = sessionStorage.getItem('walk-role') || 'BARANGAY_FACILITATOR'
     sessionStorage.setItem('garantiyaid.accessToken', 'local-walkthrough')
@@ -147,7 +147,7 @@ try {
     else if (path === '/distributions/event-1/transactions') data = { transactions: claimStatus === 'CLAIMED' ? [transaction()] : [], summary: {}, pagination: pagination(claimStatus === 'CLAIMED' ? 1 : 0) }
     else if (path === '/distributions/event-1/reconciliation') data = { reconciliation: { readyToClose: claimStatus === 'CLAIMED' && hasReceipt, unvisitedScheduleCount: 0, ledgerBalanced: true, deliveryMode: event.deliveryMode, exceptions: [], expectedWalletCreditedAmount: claimStatus === 'CLAIMED' ? '1500' : '0', netCreditedAmount: funds().netCreditedAmount, physicalReleasedCount: claimStatus === 'CLAIMED' ? 1 : 0, physicalReleasedAmount: '1500' }, simulation: {} }
     else if (path === '/distributions/event-1/claims/claim-1/credit') { assert.equal(role, 'DSWD_STAFF'); assert.equal(claimStatus, 'VERIFIED'); assert.ok(qrVerified && biometricVerified); claimStatus = 'CLAIMED'; data = { transaction: transaction(), wallet: { walletId: 'wallet-1' }, lifecycle: {} } }
-    else if (path === '/distributions/event-1/claims/claim-1/release') { assert.equal(role, 'BARANGAY_FACILITATOR'); assert.equal(event.deliveryMode, 'PHYSICAL_GOODS'); assert.equal(claimStatus, 'VERIFIED'); claimStatus = 'CLAIMED'; data = { claim: claim(), release: { evidence: { reference: 'LOG-001' } }, lifecycle: {} } }
+    else if (path === '/distributions/event-1/claims/claim-1/release') { assert.equal(role, 'BARANGAY_FACILITATOR'); assert.equal(event.deliveryMode, 'PHYSICAL_GOODS'); assert.equal(claimStatus, 'VERIFIED'); claimStatus = 'CLAIMED'; data = { claim: claim(), release: { evidence: null }, lifecycle: {} } }
     else if (path === '/distributions/event-1/claims/claim-1/receipt') { assert.equal(claimStatus, 'CLAIMED'); hasReceipt = true; data = { receipt: receipt(), created: true } }
     else if (path === '/reports/snapshot') {
       assert.equal(url.searchParams.get('distributionId'), event.distributionId)
@@ -389,15 +389,14 @@ try {
   await page.getByRole('button', { name: 'Review QR claim' }).click()
   await page.getByRole('button', { name: 'Confirm QR validation' }).click()
   await page.getByRole('button', { name: 'View claim record' }).click()
-  await expect(page.getByRole('button', { name: 'Mark released', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Confirm goods handover', exact: true })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Issue receipt' })).toBeDisabled()
   await as('BARANGAY_FACILITATOR', '/claim-accountability?distribution=event-1&claim=claim-1')
-  await page.getByRole('button', { name: 'Mark released', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
   const release = page.getByRole('dialog')
-  await release.getByLabel('Evidence reference', { exact: true }).fill('LOG-001')
   await release.getByRole('checkbox').check()
-  await release.getByRole('button', { name: 'Mark assistance released' }).click()
-  await expect(page.getByRole('button', { name: 'Released', exact: true })).toBeDisabled()
+  await release.getByRole('button', { name: 'Confirm goods handover' }).click()
+  await expect(page.getByRole('button', { name: 'Handed over', exact: true })).toBeDisabled()
   await page.getByRole('button', { name: 'Issue receipt' }).click()
   await expect(page.getByRole('dialog', { name: 'Claim acknowledgment receipt' })).toBeVisible()
   await screenshot('physical-receipt')
@@ -452,7 +451,7 @@ try {
       assert.equal(qrVerified, method === 'QR')
       assert.equal(biometricVerified, method === 'BIOMETRIC')
       await expect(page.getByText('Alternative not needed', { exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Mark released', exact: true })).toHaveCount(nextRole === 'BARANGAY_FACILITATOR' ? 1 : 0)
+      await expect(page.getByRole('button', { name: 'Confirm goods handover', exact: true })).toHaveCount(nextRole === 'BARANGAY_FACILITATOR' ? 1 : 0)
       await screenshot(`alternative-${nextRole.toLowerCase()}-${method.toLowerCase()}`)
     }
   }

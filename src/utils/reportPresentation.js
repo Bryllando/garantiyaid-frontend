@@ -60,7 +60,7 @@ export function reportFinding(scope, data) {
 function assistanceRecord(row) {
   if (row.deliveryMode !== 'PHYSICAL_GOODS' && row.deliveryMode !== 'PHYSICAL_CASH') return row.claimedAt ? `${formatReportDate(row.claimedAt)}\nSimulated wallet credit` : 'Not recorded'
   if (!row.releasedAt) return 'Not recorded'
-  return `${formatReportDate(row.releasedAt)}\n${row.releasedBy?.fullName ?? 'Staff not recorded'}\n${row.releaseEvidenceReference ?? 'No evidence reference'}`
+  return [formatReportDate(row.releasedAt), row.releasedBy?.fullName ?? 'Staff not recorded', row.releaseEvidenceReference].filter(Boolean).join('\n')
 }
 
 export function reportDefinition(type, data, report = {}) {

@@ -21,10 +21,10 @@ const event = { distributionId: 'event-2', title: 'October assistance', status: 
 let status = 'VERIFIED', disputed = false, hasReceipt = false, failRecords = false, failRelease = false, failIssue = false, failEvents = false, failDispute = false, resolved = false
 const stats = { receiptWrites: 0, printWrites: 0, releaseWrites: 0, claimReads: 0, reverseWrites: 0, creditWrites: 0 }
 const releaseKeys = []
-const claim = () => ({ claimId: 'claim-1', distributionId: event.distributionId, beneficiaryId: beneficiary.beneficiaryId, beneficiary, distribution: { ...event }, schedule: { queueNumber: 12, status: 'CHECKED_IN' }, allocation: { amount: '1500', allocationStatus: 'ALLOCATED' }, claimStatus: status, verificationMethod: event.verificationRequirement, qrVerified: true, biometricVerified: false, signatureVerified: false, disputes: disputed ? [{ disputeId: 'dispute-1', referenceNo: 'CASE-001', status: 'REFERRED' }] : [], receipt: hasReceipt ? { receiptNo: 'RECEIPT-001' } : null, ...(status === 'CLAIMED' ? { releasedAt: '2026-10-26T01:00:00Z', releaseMethod: event.deliveryMode, releaseEvidenceReference: 'LOG-001', releasedBy: { fullName: 'Barangay Officer' } } : {}) })
+const claim = () => ({ claimId: 'claim-1', distributionId: event.distributionId, beneficiaryId: beneficiary.beneficiaryId, beneficiary, distribution: { ...event }, schedule: { queueNumber: 12, status: 'CHECKED_IN' }, allocation: { amount: '1500', allocationStatus: 'ALLOCATED' }, claimStatus: status, verificationMethod: event.verificationRequirement, qrVerified: true, biometricVerified: false, signatureVerified: false, disputes: disputed ? [{ disputeId: 'dispute-1', referenceNo: 'CASE-001', status: 'REFERRED' }] : [], receipt: hasReceipt ? { receiptNo: 'RECEIPT-001' } : null, ...(status === 'CLAIMED' ? { releasedAt: '2026-10-26T01:00:00Z', releaseMethod: event.deliveryMode, releasedBy: { fullName: 'Barangay Officer' } } : {}) })
 const dispute = () => ({ disputeId: 'dispute-1', referenceNo: 'CASE-001', status: resolved ? 'RESOLVED' : 'REFERRED', reasonCode: 'BENEFICIARY_DENIES_RECEIPT', statement: 'The beneficiary disputes the recorded assistance.', filedAt: '2026-10-26T01:00:00Z', filedBy: { userId: 'other', fullName: 'Barangay Officer' }, assignedTo: { userId: 'admin-1', fullName: 'Admin Reviewer' }, claim: claim() })
 const pagination = (total = 1, page = 1) => ({ page, pageSize: 20, total, totalPages: total ? Math.ceil(total / 20) : 0 })
-const receipt = () => ({ receiptNo: 'RECEIPT-001', claimId: 'claim-1', receiptVersion: 'v1', evidenceHash: 'local-test-hash', issuedAt: '2026-10-26T01:00:00Z', currentClaimStatus: status, snapshot: { beneficiary: { ...beneficiary, fullName: 'Maria Santos' }, distribution: { ...event, programName: 'Community assistance', programCode: 'AID' }, assistance: { amount: '1500', deliveryMode: event.deliveryMode, evidence: { type: 'OFFICIAL_RELEASE_LOG', reference: 'LOG-001' } }, claim: claim(), service: { queueNumber: 12, sessionLabel: 'Morning' }, verificationEvidence: {} } })
+const receipt = () => ({ receiptNo: 'RECEIPT-001', claimId: 'claim-1', receiptVersion: 'v1', evidenceHash: 'local-test-hash', issuedAt: '2026-10-26T01:00:00Z', currentClaimStatus: status, snapshot: { beneficiary: { ...beneficiary, fullName: 'Maria Santos' }, distribution: { ...event, programName: 'Community assistance', programCode: 'AID' }, assistance: { amount: '1500', deliveryMode: event.deliveryMode, evidence: null }, claim: claim(), service: { queueNumber: 12, sessionLabel: 'Morning' }, verificationEvidence: {} } })
 const transaction = () => ({ transactionId: 'transaction-1', walletId: 'wallet-1', claimId: 'claim-1', referenceNo: 'SIM-001', transactionType: 'BENEFIT_CREDIT', status: status === 'VOIDED' ? 'REVERSED' : 'COMPLETED', amount: '1500', createdAt: '2026-10-26T01:00:00Z', beneficiary })
 const funds = { allocatedAmount: '1500', netCreditedAmount: '1500', remainingAmount: '0', reversedAmount: '0', failedAmount: '0' }
 const unhandled = [], errors = []
@@ -52,7 +52,7 @@ try {
     else if (path === '/distributions/event-2/claims/claim-1/receipt/print-events') { stats.printWrites++; data = { receipt: receipt() } }
     else if (path === '/distributions/event-2/claims/claim-1/disputes') { if (failDispute) return failure('Dispute service temporarily unavailable'); disputed = true; data = { dispute: dispute() } }
     else if (path === '/distributions/event-2/claim-disputes/dispute-1/review') { resolved = true; disputed = false; data = { dispute: dispute() } }
-    else if (path === '/distributions/event-2/claims/claim-1/release') { stats.releaseWrites++; releaseKeys.push(route.request().headers()['idempotency-key']); if (failRelease) return failure('Release service temporarily unavailable'); status = 'CLAIMED'; data = { claim: claim(), release: { evidence: { reference: 'LOG-001' } }, lifecycle: {} } }
+    else if (path === '/distributions/event-2/claims/claim-1/release') { assert.deepEqual(route.request().postDataJSON(), { notes: 'One assistance package handed to the beneficiary.', beneficiaryAcknowledged: true }); stats.releaseWrites++; releaseKeys.push(route.request().headers()['idempotency-key']); if (failRelease) return failure('Release service temporarily unavailable'); status = 'CLAIMED'; data = { claim: claim(), release: { evidence: null }, lifecycle: {} } }
     else if (path === '/distributions/event-2/claim-disputes') { if (failRecords) return failure('Disputes temporarily unavailable'); data = { disputes: [dispute()], summary: { countsByStatus: { REFERRED: 1 } }, pagination: pagination(41, Number(url.searchParams.get('page') || 1)) } }
     else if (path === '/dashboard/overview') data = { overview: { fundUtilization: funds } }
     else if (path === '/barangays') data = { barangays: [] }
@@ -71,7 +71,7 @@ try {
   await expect(page.getByText('Awaiting physical release', { exact: true })).toBeVisible()
   await expect(page.getByText('Not required for this event', { exact: true })).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Issue receipt' })).toBeDisabled()
-  assert.equal(await page.getByRole('button', { name: 'Mark released', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).count(), 0)
   await expect(page.getByText(/Live claim updates connected/)).toBeVisible()
   status = 'CLAIMED'
   io.emit('claim.released', { distributionId: 'event-2' })
@@ -141,29 +141,28 @@ try {
   disputed = false
   await page.evaluate(() => sessionStorage.setItem('fixture-role', 'BARANGAY_FACILITATOR'))
   await go()
-  await page.getByRole('button', { name: 'Mark released', exact: true }).click()
-  const release = page.getByRole('dialog', { name: 'Record the release' })
-  await release.getByRole('button', { name: 'Mark assistance released' }).click()
-  await expect(release.getByLabel('Evidence reference', { exact: true })).toBeFocused()
-  await expect(release.getByLabel('Evidence reference', { exact: true })).toHaveAttribute('aria-invalid', 'true')
-  await expect(release.getByText('Enter the official evidence reference using 3 to 120 characters.')).toBeVisible()
-  await release.getByLabel('Evidence reference', { exact: true }).fill('LOG-001')
+  await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
+  const release = page.getByRole('dialog', { name: 'Confirm goods handover' })
+  await release.getByRole('button', { name: 'Confirm goods handover' }).click()
+  await expect(release.getByLabel('Evidence reference', { exact: true })).toHaveCount(0)
+  await expect(release.getByRole('checkbox', { name: /Handover completed/ })).toBeFocused()
+  await expect(release.getByText('Confirm that the named beneficiary received the assistance.')).toBeVisible()
   await release.getByLabel(/Release notes/).fill('One assistance package handed to the beneficiary.')
   await release.getByRole('checkbox').check()
   io.emit('claim.updated', { distributionId: 'event-2' })
   await expect(release.getByLabel(/Release notes/)).toHaveValue('One assistance package handed to the beneficiary.')
   failRelease = true
-  await release.getByRole('button', { name: 'Mark assistance released' }).click()
+  await release.getByRole('button', { name: 'Confirm goods handover' }).click()
   await expect(release.getByRole('alert')).toContainText('Release service temporarily unavailable')
   failRelease = false
   await release.getByRole('button', { name: 'Retry release record' }).click()
   await expect(release).not.toBeVisible()
   assert.ok(releaseKeys[0]); assert.equal(releaseKeys[0], releaseKeys[1])
-  await expect(page.getByRole('button', { name: 'Released', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Handed over', exact: true })).toBeDisabled()
   status = 'VERIFIED'; event.status = 'CLOSED'
   await page.getByRole('button', { name: 'Refresh records' }).click()
   await expect(page.getByText('Event closed', { exact: true })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Mark released', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Confirm goods handover', exact: true })).toBeDisabled()
 
   event.status = 'OPEN'; event.deliveryMode = 'SIMULATED_WALLET'; disputed = true; status = 'CLAIMED'
   await page.evaluate(() => sessionStorage.setItem('fixture-role', 'DSWD_STAFF'))
@@ -200,7 +199,7 @@ try {
   disputed = false; status = 'VERIFIED'; hasReceipt = false
   await go()
   await expect(page.getByText('Awaiting simulated credit', { exact: true })).toBeVisible()
-  assert.equal(await page.getByRole('button', { name: 'Mark released', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).count(), 0)
   await page.getByRole('link', { name: 'Open wallet credits', exact: true }).click()
   await page.getByRole('button', { name: 'Review and credit' }).click()
   await page.getByRole('dialog', { name: 'Credit this verified claim?' }).getByRole('button', { name: 'Credit verified claim' }).click()

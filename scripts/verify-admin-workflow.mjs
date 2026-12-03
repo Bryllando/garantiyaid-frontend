@@ -133,8 +133,8 @@ try {
       assert.equal(evidence.beneficiaryAcknowledged, true)
       assert.equal(evidence.releasedQuantity, distribution.packageQuantity)
       progressClaimStatus = 'CLAIMED'
-      releaseRecord = { releasedAt: '2026-10-20T01:00:00Z', releaseMethod: 'PHYSICAL_GOODS', releasedBy: { fullName: 'Barangay Staff' }, releaseEvidenceReference: evidence.evidenceReference, releasedPackageName: distribution.packageName, releasedPackageUnit: distribution.packageUnit, releasedQuantity: evidence.releasedQuantity }
-      data = { claim: claim(), release: { evidence: { reference: evidence.evidenceReference } }, lifecycle: {} }
+      releaseRecord = { releasedAt: '2026-10-20T01:00:00Z', releaseMethod: 'PHYSICAL_GOODS', releasedBy: { fullName: 'Barangay Staff' }, releasedPackageName: distribution.packageName, releasedPackageUnit: distribution.packageUnit, releasedQuantity: evidence.releasedQuantity }
+      data = { claim: claim(), release: { evidence: { notes: evidence.notes ?? null } }, lifecycle: {} }
     }
     else if (path === '/distributions/event-1/qr-tokens') data = { qrTokens: [], summary: { matchingTokenCount: 0 } }
     else if (path === '/distributions/event-1/reconciliation') {
@@ -151,7 +151,7 @@ try {
       const matches = operations && (!url.searchParams.get('status') || url.searchParams.get('status') === claim().claimStatus)
       data = { claims: matches ? [claim()] : [], pagination: pagination(matches ? 1 : 0), summary: { countsByStatus: operations ? { [claim().claimStatus]: 1 } : {} } }
     }
-    else if (path === '/distributions/event-1/claims/claim-1/receipt') data = { created: false, receipt: { receiptNo: 'GA-TEST-001', claimId: 'claim-1', evidenceHash: 'local-fixture-hash', receiptVersion: 'v1', currentClaimStatus: 'CLAIMED', issuedAt: '2026-10-20T01:00:00Z', snapshot: { beneficiary: { beneficiaryId: beneficiary.beneficiaryId, fullName: 'Maria Santos', barangayName: barangay.barangayName }, distribution: { ...distribution, programName: program.programName, programCode: program.programCode }, assistance: { amount: '1500', deliveryMode: distribution.deliveryMode, package: distribution.deliveryMode === 'PHYSICAL_GOODS' && releaseRecord ? { name: releaseRecord.releasedPackageName, unit: releaseRecord.releasedPackageUnit, quantity: releaseRecord.releasedQuantity } : null, evidence: { type: 'OFFICIAL_RELEASE_LOG', reference: 'TEST-LOG-1' } }, claim: claim(), service: { queueNumber: 1, sessionLabel: 'Morning session' }, verificationEvidence: {} } } }
+    else if (path === '/distributions/event-1/claims/claim-1/receipt') data = { created: false, receipt: { receiptNo: 'GA-TEST-001', claimId: 'claim-1', evidenceHash: 'local-fixture-hash', receiptVersion: 'v1', currentClaimStatus: 'CLAIMED', issuedAt: '2026-10-20T01:00:00Z', snapshot: { beneficiary: { beneficiaryId: beneficiary.beneficiaryId, fullName: 'Maria Santos', barangayName: barangay.barangayName }, distribution: { ...distribution, programName: program.programName, programCode: program.programCode }, assistance: { amount: '1500', deliveryMode: distribution.deliveryMode, package: distribution.deliveryMode === 'PHYSICAL_GOODS' && releaseRecord ? { name: releaseRecord.releasedPackageName, unit: releaseRecord.releasedPackageUnit, quantity: releaseRecord.releasedQuantity } : null, evidence: null }, claim: claim(), service: { queueNumber: 1, sessionLabel: 'Morning session' }, verificationEvidence: {} } } }
     else if (path.endsWith('/claim-disputes')) data = { disputes: reviewDispute ? [{ ...claim().disputes[0], claim: claim(), filedBy: { userId: 'facilitator-1', fullName: 'Barangay Staff' }, filedAt: '2026-10-20T01:00:00Z', reasonCode: 'CLAIM_NOT_RECEIVED', statement: 'Beneficiary did not receive the recorded assistance.' }] : [], summary: { countsByStatus: reviewDispute ? { OPEN: 1 } : {} }, pagination: pagination(reviewDispute ? 1 : 0) }
     else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination: pagination() }
     else if (path === '/notifications') data = { notifications: [], pagination: pagination() }
@@ -261,7 +261,7 @@ try {
   await expect(page.getByText('1 selected · 1 with non-cancelled assignments')).toBeVisible()
   await page.getByRole('link', { name: 'Return to distribution event', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Distribution operations', exact: true })).toBeVisible()
-  assert.equal(await page.getByRole('button', { name: 'Mark released', exact: true }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).count(), 0)
   await eventReview.getByRole('link', { name: /Awaiting physical release/ }).click()
   await expect(page.getByLabel('Status', { exact: true })).toHaveValue('VERIFIED')
   await page.reload()
@@ -355,7 +355,7 @@ try {
   await page.getByRole('button', { name: 'View claim record' }).click()
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('claim-1')
   await expect(page.getByText('Verified claims still need a release record')).toBeVisible()
-  assert.equal(await page.getByRole('button', { name: 'Mark released' }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Confirm goods handover' }).count(), 0)
 
   await page.goto(`${origin}/admin/verify-claims?distribution=event-1`)
   duplicateQr = true
@@ -401,23 +401,24 @@ try {
   await page.getByRole('button', { name: 'Review detected QR' }).click()
   await page.getByRole('button', { name: 'Confirm check-in' }).click()
   await page.getByRole('button', { name: 'Continue to physical handover' }).click()
-  await expect(page.getByRole('button', { name: 'Mark released' })).toBeEnabled()
-  await page.getByRole('button', { name: 'Mark released' }).click()
-  const releaseDialog = page.getByRole('dialog', { name: 'Record the release' })
-  await releaseDialog.getByLabel('Evidence reference', { exact: true }).fill('TEST-LOG-1')
+  await expect(page.getByRole('button', { name: 'Confirm goods handover' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Confirm goods handover' }).click()
+  const releaseDialog = page.getByRole('dialog', { name: 'Confirm goods handover' })
+  await expect(releaseDialog.getByLabel('Evidence reference', { exact: true })).toHaveCount(0)
+  await releaseDialog.getByLabel(/Release notes/).fill('Goods received.')
   await releaseDialog.getByLabel('Quantity handed over', { exact: true }).fill('1')
   await releaseDialog.getByRole('checkbox').check()
   failRelease = true
-  await releaseDialog.getByRole('button', { name: 'Mark assistance released' }).click()
+  await releaseDialog.getByRole('button', { name: 'Confirm goods handover' }).click()
   await expect(releaseDialog.getByRole('alert')).toContainText('Release service temporarily unavailable')
-  await expect(releaseDialog.getByLabel('Evidence reference', { exact: true })).toHaveValue('TEST-LOG-1')
+  await expect(releaseDialog.getByLabel(/Release notes/)).toHaveValue('Goods received.')
   failRelease = false
   await releaseDialog.getByRole('button', { name: 'Retry release record' }).click()
   await expect(releaseDialog).not.toBeVisible()
   assert.equal(releaseKeys.length, 2)
   assert.ok(releaseKeys[0])
   assert.equal(releaseKeys[0], releaseKeys[1])
-  await expect(page.getByRole('button', { name: 'Released', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Handed over', exact: true })).toBeDisabled()
   await page.evaluate(() => sessionStorage.removeItem('local-test-role'))
   await page.goto(`${origin}/distributions/manage?event=event-1`)
   await expect(eventReview.getByRole('link', { name: /1 Completed claims/ })).toBeVisible()
@@ -486,7 +487,7 @@ try {
   await expect(progress.getByText('Awaiting physical release', { exact: true })).toBeVisible()
   await progress.getByRole('link', { name: 'Open claim record', exact: true }).click()
   await expect(page.getByLabel('Search', { exact: true })).toHaveValue('claim-1')
-  assert.equal(await page.getByRole('button', { name: 'Mark released' }).count(), 0)
+  assert.equal(await page.getByRole('button', { name: 'Confirm goods handover' }).count(), 0)
 
   progressClaimStatus = 'CLAIMED'
   await page.goto(`${origin}/distributions/manage?event=event-1`)
@@ -499,7 +500,7 @@ try {
   await expect(page.getByRole('dialog', { name: 'Claim acknowledgment receipt' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Issue receipt', exact: true }).click()
   await expect(page.getByRole('dialog', { name: 'Claim acknowledgment receipt' })).toBeVisible()
-  await expect(page.getByText('TEST-LOG-1', { exact: true }).first()).toBeVisible()
+  await expect(page.getByText('GA-TEST-001', { exact: true }).first()).toBeVisible()
   await page.getByRole('button', { name: 'Close claim receipt' }).click()
   progressClaimStatus = ''
   for (const role of ['DSWD_STAFF', 'BARANGAY_FACILITATOR']) {
@@ -548,16 +549,15 @@ try {
     await page.getByRole('button', { name: 'Confirm QR validation', exact: true }).click()
     await page.getByRole('button', { name: 'View claim record', exact: true }).click()
     assert.equal(progressClaimStatus, 'VERIFIED')
-    assert.equal(await page.getByRole('button', { name: 'Mark released', exact: true }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).count(), 0)
     await page.evaluate((role) => sessionStorage.setItem('local-test-role', role), deliveryMode === 'PHYSICAL_GOODS' ? 'BARANGAY_FACILITATOR' : 'DSWD_STAFF')
     await page.reload()
     if (deliveryMode === 'PHYSICAL_GOODS') {
-      await page.getByRole('button', { name: 'Mark released', exact: true }).click()
-      const form = page.getByRole('dialog', { name: 'Record the release' })
-      await form.getByLabel('Evidence reference', { exact: true }).fill('JOURNEY-LOG-001')
+      await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
+      const form = page.getByRole('dialog', { name: 'Confirm goods handover' })
       await form.getByLabel('Quantity handed over', { exact: true }).fill('1')
       await form.getByRole('checkbox').check()
-      await form.getByRole('button', { name: 'Mark assistance released' }).click()
+      await form.getByRole('button', { name: 'Confirm goods handover' }).click()
       await expect(form).not.toBeVisible()
     } else {
       await page.getByRole('link', { name: 'Open wallet credits', exact: true }).click()

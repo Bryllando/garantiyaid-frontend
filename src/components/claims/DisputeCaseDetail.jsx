@@ -110,7 +110,8 @@ export default function DisputeCaseDetail({ caseId, distributionId, refresh, ses
             <div className="mt-5 border-t border-line pt-4"><RecordFields items={[
               [physical ? 'Released at' : 'Credit recorded at', date(claim.releasedAt || claim.claimedAt)],
               [physical ? 'Release recorded by' : 'Credit recorded by', claim.releasedBy?.fullName],
-              ...(physical ? [['Evidence type', humanize(claim.releaseEvidenceType)], ['Evidence reference', claim.releaseEvidenceReference]] : []),
+              ...(physical && claim.releaseEvidenceType ? [['Evidence type', humanize(claim.releaseEvidenceType)]] : []),
+              ...(physical && claim.releaseEvidenceReference ? [['Evidence reference', claim.releaseEvidenceReference]] : []),
             ]} /></div>
             {physical && <div className="mt-4"><h4 className="text-sm text-muted-copy">Handover notes</h4><p className="mt-1 whitespace-pre-wrap break-words text-sm leading-6 text-ink">{claim.releaseNotes || 'Not recorded'}</p></div>}
             {!physical && <p className="mt-4 text-sm leading-6 text-muted-copy">No real money is transferred. Check the matching transaction in the ledger for its current credit or reversal status.</p>}

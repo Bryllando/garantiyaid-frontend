@@ -55,8 +55,8 @@ try {
       releaseCalls++
       const body = route.request().postDataJSON()
       assert.equal(body.beneficiaryAcknowledged, true); assert.equal(body.releasedQuantity, 1)
-      claim = { ...claim, claimStatus: 'CLAIMED', releaseMethod: 'PHYSICAL_GOODS', releasedAt: new Date().toISOString(), releasedBy: { fullName: 'Demo Facilitator', employeeId: 'DEMO-001' }, releasedPackageName: 'Demo pack', releasedPackageUnit: 'pack', releasedQuantity: 1, releaseEvidenceType: body.evidenceType, releaseEvidenceReference: body.evidenceReference }
-      return respond({ claim, release: { evidence: { reference: body.evidenceReference } }, lifecycle: { claimStatus: 'CLAIMED' } })
+      claim = { ...claim, claimStatus: 'CLAIMED', releaseMethod: 'PHYSICAL_GOODS', releasedAt: new Date().toISOString(), releasedBy: { fullName: 'Demo Facilitator', employeeId: 'DEMO-001' }, releasedPackageName: 'Demo pack', releasedPackageUnit: 'pack', releasedQuantity: 1 }
+      return respond({ claim, release: { evidence: null }, lifecycle: { claimStatus: 'CLAIMED' } })
     }
     if (path.endsWith('/receipt')) {
       receiptCalls++
@@ -64,7 +64,7 @@ try {
       claim.receipt ||= { receiptNo: 'TEST-RECEIPT-01' }
       return respond({ created, receipt: { ...claim.receipt, receiptVersion: 'v1', currentClaimStatus: 'CLAIMED', issuedAt: claim.releasedAt, evidenceHash: 'a'.repeat(64), snapshot: {
         beneficiary: { ...person, fullName: 'DEMO Participant', barangayName: 'Demo barangay' }, distribution: { ...event, programCode: 'TEST', programName: 'Demo program', location: 'Demo desk' }, service: schedule.slot,
-        claim, assistance: { amount: '1.00', deliveryMode: 'PHYSICAL_GOODS', releasedAt: claim.releasedAt, releasedBy: claim.releasedBy, package: { name: 'Demo pack', quantity: 1, unit: 'pack' }, evidence: { type: claim.releaseEvidenceType, reference: claim.releaseEvidenceReference } },
+        claim, assistance: { amount: '1.00', deliveryMode: 'PHYSICAL_GOODS', releasedAt: claim.releasedAt, releasedBy: claim.releasedBy, package: { name: 'Demo pack', quantity: 1, unit: 'pack' }, evidence: null },
         verificationEvidence: { manual: claim.manualVerification, signature: { imageSha256: 'b'.repeat(64) } },
       } } })
     }
@@ -99,11 +99,10 @@ try {
   }
   await page.screenshot({ path: resolve(output, 'manual-verified.png'), fullPage: true })
   await page.getByRole('button', { name: 'Open releases & receipts' }).click()
-  await page.getByRole('button', { name: 'Mark released', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
   await page.getByLabel('Quantity handed over', { exact: true }).fill('1')
-  await page.getByLabel('Evidence reference', { exact: true }).fill('TEST-LOG-01 / page 1 / row 1')
   await page.getByRole('checkbox', { name: /Handover completed/ }).check()
-  await page.getByRole('button', { name: 'Mark assistance released', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirm goods handover', exact: true }).click()
   await expect(page.getByText('Released — receipt pending', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Issue receipt', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Claim acknowledgment receipt' })).toBeVisible()

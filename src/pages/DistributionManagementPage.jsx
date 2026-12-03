@@ -237,7 +237,7 @@ function DistributionFormDialog({ barangays, distribution, packageOnly = false, 
                   <Field id="package-unit" label="Unit (for example, pack or kit)" required maxLength="30" value={form.packageUnit} onChange={(value) => change('packageUnit', value)} />
                   <Field id="package-quantity" label="Quantity per beneficiary" type="number" min="1" max="10000" step="1" required value={form.packageQuantity} onChange={(value) => change('packageQuantity', value)} />
                 </div>
-                <p className="mt-3 text-xs leading-5 text-muted-copy">Use whole units. Barangay staff record the actual handover and signed log reference. The package is fixed once the event opens.</p>
+                <p className="mt-3 text-xs leading-5 text-muted-copy">Use whole units. Barangay staff record the quantity handed over. The package is fixed once the event opens.</p>
               </div>}
             </fieldset>}
 
