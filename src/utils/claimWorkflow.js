@@ -1,4 +1,14 @@
 import { activeDisputeStatuses } from './eventOperations.js'
+import { manualVerificationAllowed } from './claimVerification.js'
+
+export function queueManualReviewHref(schedule, distribution, role) {
+  const beneficiaryId = schedule.beneficiaryId || schedule.beneficiary?.beneficiaryId
+  if (!beneficiaryId || schedule.claim || distribution.status !== 'OPEN'
+    || !['SCHEDULED', 'CHECKED_IN'].includes(schedule.status)
+    || !['BARANGAY_FACILITATOR', 'DSWD_STAFF'].includes(role) || !manualVerificationAllowed(distribution)) return null
+  const scope = new URLSearchParams({ distribution: distribution.distributionId, beneficiary: beneficiaryId })
+  return `/manual-verification?${scope}`
+}
 
 export function queueNextAction(schedule, distribution, role) {
   const scope = new URLSearchParams({ distribution: distribution.distributionId })
@@ -7,7 +17,10 @@ export function queueNextAction(schedule, distribution, role) {
     return { label: schedule.claim.claimStatus === 'CLAIMED' ? 'View release / receipt' : 'Review claim', href: `/claim-accountability?${scope}` }
   }
   if (distribution.status !== 'OPEN' || !['SCHEDULED', 'CHECKED_IN'].includes(schedule.status)) return null
-  if (distribution.verificationRequirement === 'MANUAL' && ['BARANGAY_FACILITATOR', 'DSWD_STAFF'].includes(role)) return { label: 'Review identity', href: `/manual-verification?${scope}&beneficiary=${encodeURIComponent(schedule.beneficiaryId || schedule.beneficiary.beneficiaryId)}` }
+  if (distribution.verificationRequirement === 'MANUAL') {
+    const href = queueManualReviewHref(schedule, distribution, role)
+    return href ? { label: 'Manual identity review', href } : null
+  }
   if (['QR', 'QR_AND_BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(distribution.verificationRequirement)) {
     return { label: 'Check QR', href: `${role === 'SYSTEM_ADMIN' ? '/admin/verify-claims' : role === 'DSWD_STAFF' ? '/dswd/verify-claims' : '/facilitator/qr-verification'}?${scope}` }
   }

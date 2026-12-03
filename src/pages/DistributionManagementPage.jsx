@@ -590,7 +590,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
   const filtersActive = Object.values(filters).some(Boolean)
 
   return (
-    <DashboardShell breadcrumbs={['Operations', 'Distribution events']} currentPath="/distributions/manage" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Distribution events" showAssistant={!showEvent} user={session.user}>
+    <DashboardShell breadcrumbs={['Operations', 'Distribution events']} currentPath="/distributions/manage" distributionId={showEvent ? selected?.distributionId : undefined} onLogout={onLogout} onNavigate={onNavigate} pageTitle="Distribution events" showAssistant={!showEvent} user={session.user}>
       <header className={`ga-page-header ga-page-header-with-actions border-b border-line pb-6 ${showEvent ? 'hidden xl:flex' : ''}`}>
         <div className="ga-page-heading"><p className="ga-eyebrow">Administrator operations</p><h1 className="ga-page-title">Distribution events</h1><p className="ga-page-copy max-w-3xl">Prepare an event, assign approved beneficiaries, and schedule their visits before field operations begin.</p></div>
         {authorized && <div className="ga-page-actions"><a href="/programs" onClick={(event) => { event.preventDefault(); onNavigate('/programs') }} className="ga-btn-secondary">Manage programs</a><button type="button" disabled={!catalogs.programs.length || !catalogs.barangays.length} onClick={() => setEventForm({ distribution: null, programId: catalogs.programs.some((program) => program.programId === filters.programId) ? filters.programId : '' })} className="ga-btn-primary"><Icon name="plus" />Create distribution</button></div>}

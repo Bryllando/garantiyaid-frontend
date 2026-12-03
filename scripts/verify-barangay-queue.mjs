@@ -7,6 +7,7 @@ import { createServer } from 'vite'
 const output = resolve('../output/barangay-queue')
 await mkdir(output, { recursive: true })
 const eventId = '11111111-1111-4111-8111-111111111111'
+const otherEventId = '22222222-2222-4222-8222-222222222222'
 const basis = 'TEST ONLY — supervised identity review under demo instructions.'
 const person = { beneficiaryId: 'person', firstName: 'DEMO', lastName: 'Participant', barangay: { barangayName: 'Demo barangay' } }
 const schedules = [{ scheduleId: 'schedule', beneficiaryId: 'person', beneficiary: person, status: 'SCHEDULED', queueNumber: 1, slot: { sessionLabel: 'Morning session', slotStart: '2099-01-01T09:00:00+08:00', slotEnd: '2099-01-01T10:00:00+08:00', location: 'Demo barangay hall' } }]
@@ -43,7 +44,11 @@ try {
       if (req.method() !== 'GET') { writes++; return route.abort() }
       if (path === '/health') return respond({ timestamp: new Date().toISOString() })
       if (path === '/staff-notifications') return respond({ notifications: [], unreadCount: 0, pagination: { totalPages: 1 } })
-      if (path === '/distributions') return respond({ distributions: new URL(req.url()).searchParams.get('status') === 'DRAFT' ? [] : [event], pagination: { totalPages: 1 } })
+      if (path === '/distributions') {
+        const open = method === 'MANUAL' ? [event, { ...event, distributionId: otherEventId, title: 'TEST ONLY — QR event', verificationRequirement: 'QR', manualVerificationBasis: null }] : [event]
+        return respond({ distributions: new URL(req.url()).searchParams.get('status') === 'DRAFT' ? [] : open, pagination: { totalPages: 1 } })
+      }
+      if (path.endsWith('/claims')) return respond({ claims: [], pagination: { page: 1, total: 0, totalPages: 0 } })
       if (path === `/distributions/${eventId}`) return respond({ distribution: event })
       if (path.endsWith('/slots')) return respond({ slots: [], summary: { matchingSlotCount: 0, matchingCapacity: 0, sessionCount: 0 } })
       if (path.endsWith('/schedules')) return respond({ distributionId: eventId, schedules, summary: { countsByStatus: { SCHEDULED: 1, CHECKED_IN: 0, MISSED: 0, CANCELLED: 0 }, schedulableAllocationCount: 0 }, pagination: { page: 1, total: 1, totalPages: 1 } })
@@ -57,7 +62,10 @@ try {
     await expect(page.getByRole('heading', { name: 'Unable to display this page' })).toHaveCount(0)
     if (path.includes('queue') || path.includes('schedules')) {
       await expect(page.getByText('DEMO Participant', { exact: true }).first()).toBeVisible()
-      if (method === 'MANUAL') await expect(page.getByRole('link', { name: 'Review identity', exact: true }).first()).toHaveAttribute('href', /manual-verification/)
+      const nextManual = page.getByRole('main').getByRole('link', { name: 'Manual identity review', exact: true })
+      if (manual) await expect(nextManual.first()).toHaveAttribute('href', `/manual-verification?distribution=${eventId}&beneficiary=person`)
+      else await expect(nextManual).toHaveCount(0)
+      if (method === 'MANUAL') await expect(page.getByRole('link', { name: 'Check QR', exact: true })).toHaveCount(0)
       else await expect(page.getByRole('link', { name: 'Check QR', exact: true }).first()).toHaveAttribute('href', `${role === 'SYSTEM_ADMIN' ? '/admin/verify-claims' : '/facilitator/qr-verification'}?distribution=${eventId}`)
       if (role === 'BARANGAY_FACILITATOR') {
         for (const width of [320, 390, 1440]) {
@@ -71,15 +79,33 @@ try {
           await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
           await expect(page.getByRole('dialog', { name: 'Staff navigation menu' })).toBeVisible()
           await expect(page.getByRole('dialog', { name: 'Staff navigation menu' }).getByText('Barangay workspace', { exact: true })).toBeVisible()
+          await expect(page.getByRole('dialog').getByRole('link', { name: 'QR verification', exact: true })).toHaveAttribute('href', `/facilitator/qr-verification?distribution=${eventId}`)
+          await expect(page.getByRole('dialog').getByRole('link', { name: 'Manual identity review', exact: true })).toHaveAttribute('href', `/manual-verification?distribution=${eventId}`)
           await page.keyboard.press('Escape')
           await expect(page.getByRole('button', { name: 'Open navigation', exact: true })).toHaveAttribute('aria-expanded', 'false')
         }
       }
     } else if (manual) await expect(page.getByRole('button', { name: 'Use permitted manual identity review' })).toBeVisible()
     if (manual && role !== 'SYSTEM_ADMIN') {
-      await page.getByRole('button', { name: path.includes('queue') ? 'Open manual identity review' : 'Use permitted manual identity review' }).click()
-      await expect(page).toHaveURL(`${base}/manual-verification?distribution=${eventId}`)
+      const fromQueue = path.includes('queue')
+      if (fromQueue) {
+        await page.setViewportSize({ width: 1440, height: 1000 })
+        await page.getByRole('row', { name: /DEMO Participant/ }).getByRole('link', { name: 'Manual identity review', exact: true }).click()
+      } else {
+        await page.getByRole('button', { name: 'Use permitted manual identity review' }).click()
+      }
+      await expect(page).toHaveURL(`${base}/manual-verification?distribution=${eventId}${fromQueue ? '&beneficiary=person' : ''}`)
       await expect(page.getByRole('heading', { name: 'Manual identity review', exact: true })).toBeVisible()
+      if (fromQueue) await expect(page.getByLabel('Scheduled beneficiary', { exact: true })).toHaveValue('person')
+      if (method === 'MANUAL') {
+        await page.locator('#staff-navigation').getByRole('link', { name: 'QR verification', exact: true }).click()
+        await expect(page.getByRole('status').filter({ hasText: 'The linked event is unavailable for QR verification' })).toBeVisible()
+        const picker = page.getByRole('combobox', { name: 'Distribution event', exact: true })
+        await expect(picker).toHaveValue('')
+        await expect(page.getByRole('heading', { name: 'Review a beneficiary credential' })).toHaveCount(0)
+        await picker.selectOption(otherEventId)
+        await expect(page.getByRole('heading', { name: 'Review a beneficiary credential' })).toBeVisible()
+      }
     }
     await context.close(); activePage = null
   }

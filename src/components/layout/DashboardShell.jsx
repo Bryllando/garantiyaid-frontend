@@ -14,23 +14,23 @@ function staffInitials(name = 'Staff') {
   return name.split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase()
 }
 
-function PageShellDetails({ breadcrumbs, children, currentPath, pageTitle, setPageDetails, showAssistant }) {
-  const detailsKey = JSON.stringify({ breadcrumbs, currentPath, pageTitle, showAssistant })
+function PageShellDetails({ breadcrumbs, children, currentPath, distributionId, pageTitle, setPageDetails, showAssistant }) {
+  const detailsKey = JSON.stringify({ breadcrumbs, currentPath, distributionId, pageTitle, showAssistant })
   useLayoutEffect(() => {
     setPageDetails((previous) => previous?.key === detailsKey ? previous : {
-      key: detailsKey, breadcrumbs, currentPath, pageTitle, showAssistant,
+      key: detailsKey, breadcrumbs, currentPath, distributionId, pageTitle, showAssistant,
     })
-  }, [breadcrumbs, currentPath, detailsKey, pageTitle, setPageDetails, showAssistant])
+  }, [breadcrumbs, currentPath, detailsKey, distributionId, pageTitle, setPageDetails, showAssistant])
   return children
 }
 
-function DashboardShell({ breadcrumbs, children, currentPath, onLogout, onNavigate, pageTitle, showAssistant = true, user }) {
+function DashboardShell({ breadcrumbs, children, currentPath, distributionId, onLogout, onNavigate, pageTitle, showAssistant = true, user }) {
   const setPageDetails = useContext(StaffShellContext)
-  if (setPageDetails) return <PageShellDetails breadcrumbs={breadcrumbs} currentPath={currentPath} pageTitle={pageTitle} setPageDetails={setPageDetails} showAssistant={showAssistant}>{children}</PageShellDetails>
-  return <DashboardShellFrame breadcrumbs={breadcrumbs} currentPath={currentPath} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={showAssistant} user={user}>{children}</DashboardShellFrame>
+  if (setPageDetails) return <PageShellDetails breadcrumbs={breadcrumbs} currentPath={currentPath} distributionId={distributionId} pageTitle={pageTitle} setPageDetails={setPageDetails} showAssistant={showAssistant}>{children}</PageShellDetails>
+  return <DashboardShellFrame breadcrumbs={breadcrumbs} currentPath={currentPath} distributionId={distributionId} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={showAssistant} user={user}>{children}</DashboardShellFrame>
 }
 
-function DashboardShellFrame({ breadcrumbs, children, currentPath, onLogout, onNavigate, pageTitle, showAssistant = true, user }) {
+function DashboardShellFrame({ breadcrumbs, children, currentPath, distributionId, onLogout, onNavigate, pageTitle, showAssistant = true, user }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [isLoggingOut, setIsLoggingOut] = useState(false)
@@ -62,6 +62,9 @@ function DashboardShellFrame({ breadcrumbs, children, currentPath, onLogout, onN
   const breadcrumbItems = breadcrumbs ?? ['Operations', pageTitle]
   const monitorReturn = typeof window !== 'undefined' && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(user?.role) ? monitoringReturnPath(window.location.search) : ''
   const accessToken = getStoredStaffSession().accessToken
+  const navigationHref = item => item.preserveDistribution && distributionId
+    ? `${item.href}?distribution=${encodeURIComponent(distributionId)}`
+    : item.href
 
   useEffect(() => {
     if (!assistantRoute) assistantReturnPath.current = window.location.pathname + window.location.search + window.location.hash
@@ -199,10 +202,10 @@ function DashboardShellFrame({ breadcrumbs, children, currentPath, onLogout, onN
   function navigate(event, href) {
     if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
     event.preventDefault()
-    if (profileMenuRef.current) profileMenuRef.current.open = false
-    closeMobileNavigation(false)
+    const current = event.currentTarget.getAttribute('aria-current') === 'page'
+    closeMobileNavigation(current && mobileOpen)
     setExpandedPath(null)
-    onNavigate(href)
+    if (!current) onNavigate(href)
   }
 
   function toggleNavigationGroup(label) {
@@ -278,15 +281,18 @@ function DashboardShellFrame({ breadcrumbs, children, currentPath, onLogout, onN
                     <ul className="ga-sidebar-subnav-list min-h-0 overflow-hidden">
                       {item.children.map((child) => {
                         const childActive = sectionPath === child.href || sectionPath?.startsWith(`${child.href}/`)
-                        return <li key={child.href}><a href={child.href} onClick={(event) => navigate(event, child.href)} aria-current={childActive ? 'page' : undefined} className="ga-sidebar-link ga-sidebar-child"><span>{child.label}</span></a></li>
+                        const href = navigationHref(child)
+                        return <li key={child.href}><a href={href} onClick={(event) => navigate(event, href)} aria-current={childActive ? 'page' : undefined} className="ga-sidebar-link ga-sidebar-child"><span>{child.label}</span></a></li>
                       })}
                     </ul>
                   </div>
                 </li>
               }
+              const href = navigationHref(item)
               return (
                 <li key={item.href}>
-                  <a href={item.href} onClick={(event) => navigate(event, item.href)} aria-current={active ? 'page' : undefined} aria-label={item.label} title={collapsed ? item.label : undefined} className="ga-sidebar-link ga-sidebar-parent">
+                  {item.section && <p className="ga-sidebar-section-label ga-sidebar-section-heading">{item.section}</p>}
+                  <a href={href} onClick={(event) => navigate(event, href)} aria-current={active ? 'page' : undefined} aria-label={item.label} title={collapsed ? item.label : undefined} className="ga-sidebar-link ga-sidebar-parent">
                     <Icon name={item.icon} className="size-5 shrink-0" />
                     <span className="ga-sidebar-label min-w-0 flex-1">{item.label}</span>
                   </a>

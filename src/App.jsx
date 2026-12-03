@@ -337,7 +337,7 @@ function App() {
     <AppLayout>
       {isStaffPage ? (
         <Suspense fallback={<PageLoader label="Loading staff workspace..." />}>
-          <DashboardShell breadcrumbs={shellDetails?.breadcrumbs ?? ['Operations', pageTitle]} currentPath={path} onLogout={logout} onNavigate={navigate} pageTitle={pageTitle} showAssistant={shellDetails?.showAssistant ?? !staffPathsWithoutAssistant.has(path)} user={session.user}>
+          <DashboardShell breadcrumbs={shellDetails?.breadcrumbs ?? ['Operations', pageTitle]} currentPath={path} distributionId={shellDetails?.distributionId} onLogout={logout} onNavigate={navigate} pageTitle={pageTitle} showAssistant={shellDetails?.showAssistant ?? !staffPathsWithoutAssistant.has(path)} user={session.user}>
             <StaffShellContext.Provider key={route.path + route.search} value={setPageDetails}>
               <Suspense fallback={<ContentLoader title={loadingTitle} />}>{page}</Suspense>
             </StaffShellContext.Provider>

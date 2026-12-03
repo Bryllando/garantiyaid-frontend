@@ -20,7 +20,7 @@ let browser
 const roles = [
   ['SYSTEM_ADMIN', 'admin', 'Beneficiaries', 'Administration', 'Enrollment review'],
   ['DSWD_STAFF', 'dswd', 'Programs & enrollment', 'Identity & claims', 'Enrollment review'],
-  ['BARANGAY_FACILITATOR', 'barangay', 'Beneficiary services', 'Distribution day', 'Enrollments'],
+  ['BARANGAY_FACILITATOR', 'barangay', 'Beneficiary services', 'Distribution operations', 'Enrollments'],
 ]
 
 try {
@@ -63,6 +63,10 @@ try {
     const nav = sidebar.getByRole('navigation')
     await expect(page.getByRole('heading', { name: role === 'SYSTEM_ADMIN' ? 'Beneficiary records' : 'Beneficiary management', level: 1 })).toBeVisible()
     await expect(nav.getByRole('button', { name: activeGroup, exact: true })).toHaveAttribute('aria-expanded', 'true')
+    await expect(nav.getByRole('link', { name: 'QR verification', exact: true })).toBeVisible()
+    const manual = nav.getByRole('link', { name: 'Manual identity review', exact: true })
+    if (role === 'SYSTEM_ADMIN') await expect(manual).toHaveCount(0)
+    else await expect(manual).toBeVisible()
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1)
     assert.equal(await sidebar.locator('a[href="/admin/administration"]').count(), role === 'SYSTEM_ADMIN' ? 1 : 0)
     assert.equal(await sidebar.locator('a[href="/facilitator/queue"]').count(), role === 'BARANGAY_FACILITATOR' ? 1 : 0)

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { claimChecks, claimWorkflow, disputeLedgerHref, disputeReturnHref, disputeReviewState } from '../src/utils/claimWorkflow.js'
+import { claimChecks, claimWorkflow, disputeLedgerHref, disputeReturnHref, disputeReviewState, queueManualReviewHref } from '../src/utils/claimWorkflow.js'
 import { eventVerificationLabel, manualVerificationAllowed } from '../src/utils/claimVerification.js'
 
 const event = { distributionId: 'event/1', status: 'OPEN', deliveryMode: 'PHYSICAL_GOODS', verificationRequirement: 'QR' }
@@ -27,6 +27,18 @@ test('alternative methods never show an unused method as a remaining requirement
   }
   const pending = claimWorkflow({ ...claim, claimStatus: 'PENDING', qrVerified: false }, flexible, 'DSWD_STAFF')
   assert.match(pending.next, /qr validation OR face verification/)
+})
+
+test('queue links carry the selected person and event only when manual review is permitted', () => {
+  const scheduled = { status: 'SCHEDULED', beneficiaryId: 'person/1' }
+  const configured = { ...event, manualVerificationBasis: 'Approved office instructions' }
+  const href = '/manual-verification?distribution=event%2F1&beneficiary=person%2F1'
+  assert.equal(queueManualReviewHref(scheduled, configured, 'BARANGAY_FACILITATOR'), href)
+  assert.equal(queueManualReviewHref(scheduled, configured, 'DSWD_STAFF'), href)
+  assert.equal(queueManualReviewHref(scheduled, configured, 'SYSTEM_ADMIN'), null)
+  assert.equal(queueManualReviewHref(scheduled, event, 'BARANGAY_FACILITATOR'), null)
+  assert.equal(queueManualReviewHref({ ...scheduled, claim }, configured, 'BARANGAY_FACILITATOR'), null)
+  assert.equal(queueManualReviewHref(scheduled, { ...configured, verificationRequirement: 'QR_AND_BIOMETRIC' }, 'BARANGAY_FACILITATOR'), null)
 })
 
 test('verification describes only the controls required for this event', () => {

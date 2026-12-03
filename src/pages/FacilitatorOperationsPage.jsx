@@ -32,7 +32,7 @@ import { createLiveRefresh } from '../utils/liveRefresh.js'
 import { useDistributionActivity } from '../hooks/useDistributionActivity.js'
 import DistributionLiveStatus from '../components/distributions/DistributionLiveStatus.jsx'
 import DistributionActivity from '../components/distributions/DistributionActivity.jsx'
-import { queueNextAction } from '../utils/claimWorkflow.js'
+import { queueManualReviewHref, queueNextAction } from '../utils/claimWorkflow.js'
 import { cameraConstraints, cameraErrorMessage, createQrDetector, watchCameraDisconnection } from '../utils/camera.js'
 import { CameraDeviceSelect } from '../components/ui/camera-device-select.jsx'
 import { useCameraDevices } from '../hooks/useCameraDevices.js'
@@ -83,6 +83,7 @@ function DistributionSelector({ distributions, selectedId, onChange, disabled })
           onChange={(event) => onChange(event.target.value)}
           className="ga-input cursor-pointer pl-11 font-semibold"
         >
+          <option value="" disabled>Choose a distribution event</option>
           {distributions.map((distribution) => (
             <option key={distribution.distributionId} value={distribution.distributionId}>
               {distribution.title} · {humanize(distribution.status)} · {dateFormatter.format(new Date(distribution.distributionDate))}
@@ -139,6 +140,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
   const [selectedId, setSelectedId] = useState(() => new URLSearchParams(window.location.search).get('distribution') || '')
   const linkedDistribution = useRef(selectedId)
   const [distributionError, setDistributionError] = useState('')
+  const [qrSelectionRequired, setQrSelectionRequired] = useState(false)
   const [isLoadingDistributions, setIsLoadingDistributions] = useState(true)
   const [distributionReload, setDistributionReload] = useState(0)
 
@@ -238,7 +240,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
     request
       .then(async (items) => {
         const linkedId = linkedDistribution.current
-        if (linkedId && !items.some((item) => item.distributionId === linkedId)) {
+        if (view === 'queue' && linkedId && !items.some((item) => item.distributionId === linkedId)) {
           const linked = await requestDistribution(session.accessToken, linkedId)
           items = [linked, ...items]
         }
@@ -246,8 +248,9 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
         const relevantItems = view === 'qr'
           ? items.filter((item) => item.status === 'OPEN' && ['QR', 'QR_AND_BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(item.verificationRequirement))
           : items.filter((item) => ['DRAFT', 'OPEN'].includes(item.status))
-        if (linkedId && !relevantItems.some((item) => item.distributionId === linkedId)) {
-          throw new Error(view === 'qr' ? 'This event is not open for QR validation. Return to the event to check its status and verification method.' : 'This event is closed or cancelled. Its schedules can be viewed in the event record.')
+        const linkedEventUnavailable = linkedId && !relevantItems.some((item) => item.distributionId === linkedId)
+        if (linkedEventUnavailable && view === 'queue') {
+          throw new Error('This event is closed or cancelled. Its schedules can be viewed in the event record.')
         }
         linkedDistribution.current = ''
         setDistributionError('')
@@ -256,7 +259,12 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
           setPage(1)
         }
         setDistributions(relevantItems)
-        setSelectedId((current) => relevantItems.some((item) => item.distributionId === current) ? current : relevantItems[0]?.distributionId || '')
+        if (linkedEventUnavailable) {
+          setQrSelectionRequired(true)
+          setSelectedId('')
+        } else {
+          setSelectedId((current) => relevantItems.some((item) => item.distributionId === current) ? current : relevantItems[0]?.distributionId || '')
+        }
         if (relevantItems.length === 0) setIsLoadingQueue(false)
       })
       .catch((error) => {
@@ -322,6 +330,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
   function selectDistribution(distributionId) {
     selectedIdRef.current = distributionId
     setSelectedId(distributionId)
+    setQrSelectionRequired(false)
     setQueue(null)
     setSessionPlan(null)
     setIsLoadingSessionPlan(true)
@@ -542,6 +551,8 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
   if (!authorized) return <AccessDenied session={session} onLogout={onLogout} onNavigate={onNavigate} />
 
   const openQueue = view === 'queue' && selectedDistribution?.status === 'OPEN'
+  const showQueueQr = openQueue && canManageSchedules && ['QR', 'QR_AND_BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(selectedDistribution.verificationRequirement)
+  const showQueueManual = openQueue && isFacilitator && manualVerificationAllowed(selectedDistribution)
   const currentQueue = queue?.distributionId === selectedId ? queue : null
   const queueBusy = isScheduleBusy || isLoadingQueue || Boolean(scheduleAction) || Boolean(reschedule)
   const draftScheduling = canManageSchedules && selectedDistribution?.status === 'DRAFT'
@@ -571,7 +582,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
   )
 
   return (
-    <DashboardShell breadcrumbs={['Operations', 'Distributions', pageTitle]} currentPath={currentPath} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={isAdmin && view !== 'qr'} user={session.user}>
+    <DashboardShell breadcrumbs={['Operations', 'Distributions', pageTitle]} currentPath={currentPath} distributionId={selectedDistribution?.distributionId} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={isAdmin && view !== 'qr'} user={session.user}>
       <header className="ga-page-header ga-page-header-with-actions border-b border-line pb-6">
         <div className="ga-page-heading">
           <p className="ga-eyebrow">{isAdmin ? 'Distribution administration' : isDswd ? 'DSWD claim review' : 'Assigned barangay operations'}</p>
@@ -599,7 +610,6 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
           {(isAdmin ? Boolean(selectedDistribution) : view === 'qr') && <button type="button" onClick={() => onNavigate(isDswd ? `/claim-accountability${selectedId ? `?distribution=${encodeURIComponent(selectedId)}` : ''}` : isAdmin ? `/distributions/manage${selectedId ? `?event=${encodeURIComponent(selectedId)}` : ''}` : `${queuePath}${selectedId ? `?distribution=${encodeURIComponent(selectedId)}` : ''}`)} className="ga-btn-secondary"><Icon name="arrowLeft" className="size-4" />
             {isDswd ? 'View claims and receipts' : isAdmin ? 'Return to distribution event' : 'View beneficiary queue'}
           </button>}
-          {openQueue && canManageSchedules && ['QR', 'QR_AND_BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(selectedDistribution.verificationRequirement) && <button type="button" onClick={() => onNavigate(`${qrPath}?distribution=${encodeURIComponent(selectedId)}`)} className="ga-btn-primary"><Icon name="qr" className="size-4" />{isAdmin ? 'Verify QR claims' : 'Open QR verification'}</button>}
         </div>
       </header>
 
@@ -636,7 +646,11 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
               {eventFacts}
             </details> : eventFacts}
 
-            {openQueue && isFacilitator && manualVerificationAllowed(selectedDistribution) && <button type="button" disabled={queueBusy} onClick={() => onNavigate(`/manual-verification?distribution=${encodeURIComponent(selectedId)}`)} className="ga-btn-secondary justify-self-start">Open manual identity review</button>}
+            {qrSelectionRequired && <p role="status" className="text-sm leading-6 text-copy">The linked event is unavailable for QR verification. Choose an open QR-enabled event to continue.</p>}
+            {(showQueueQr || showQueueManual) && <div className="flex flex-wrap gap-2" role="group" aria-label="Verification for this event">
+              {showQueueQr && <button type="button" disabled={queueBusy} onClick={() => onNavigate(`${qrPath}?distribution=${encodeURIComponent(selectedId)}`)} className="ga-btn-primary"><Icon name="qr" className="size-4" />{isAdmin ? 'Verify QR claims' : 'Open QR verification'}</button>}
+              {showQueueManual && <button type="button" disabled={queueBusy} onClick={() => onNavigate(`/manual-verification?distribution=${encodeURIComponent(selectedId)}`)} className="ga-btn-secondary"><Icon name="idCard" className="size-4" />Open manual identity review</button>}
+            </div>}
           </section>
 
 
@@ -676,7 +690,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
             />
             {openQueue && serviceSessions}
             </>
-          ) : (
+          ) : selectedDistribution && (
             <QrVerificationView
               role={session.user.role}
               distribution={selectedDistribution}
@@ -743,24 +757,28 @@ function RescheduleDialog({ schedule, slots, onClose, onSave }) {
   )
 }
 
-function ScheduleActions({ schedule, busy, mobile = false, onReschedule, onScheduleAction }) {
+function ScheduleActions({ schedule, busy, onReschedule, onScheduleAction }) {
   if (!['SCHEDULED', 'CANCELLED'].includes(schedule.status)) return null
   return (
-    <div className={`flex gap-2 ${mobile ? 'mt-3' : 'justify-end'}`}>
-      {schedule.status === 'SCHEDULED' && <button type="button" disabled={busy} onClick={() => onReschedule(schedule)} className={`min-h-11 rounded-lg border border-line px-3 text-sm font-bold text-brand-blue hover:bg-info-soft ${mobile ? 'flex-1' : ''}`}>Move</button>}
-      <button type="button" disabled={busy} onClick={() => onScheduleAction({ kind: schedule.status === 'CANCELLED' ? 'reactivate' : 'cancel', schedule })} className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${mobile ? 'flex-1' : ''} ${schedule.status === 'CANCELLED' ? 'border-blue-200 text-brand-blue hover:bg-info-soft' : 'border-red-200 text-brand-red hover:bg-danger-soft'}`}>{schedule.status === 'CANCELLED' ? 'Reactivate' : 'Cancel'}</button>
+    <div className="flex flex-wrap gap-2">
+      {schedule.status === 'SCHEDULED' && <button type="button" disabled={busy} onClick={() => onReschedule(schedule)} className="min-h-11 rounded-lg border border-line px-3 text-sm font-bold text-brand-blue hover:bg-info-soft">Move</button>}
+      <button type="button" disabled={busy} onClick={() => onScheduleAction({ kind: schedule.status === 'CANCELLED' ? 'reactivate' : 'cancel', schedule })} className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${schedule.status === 'CANCELLED' ? 'border-blue-200 text-brand-blue hover:bg-info-soft' : 'border-red-200 text-brand-red hover:bg-danger-soft'}`}>{schedule.status === 'CANCELLED' ? 'Reactivate' : 'Cancel'}</button>
     </div>
   )
 }
 
-function QueueClaimAction({ schedule, distribution, role, onNavigate }) {
+function QueueRowActions({ schedule, distribution, role, canEdit, isDraft, busy, onNavigate, onReschedule, onScheduleAction }) {
   const action = queueNextAction(schedule, distribution, role)
-  if (!action) return <span className="text-xs text-muted-copy">{schedule.status === 'SCHEDULED' ? 'Awaiting authorized verification' : 'No claim action'}</span>
-  return <a href={action.href} className="ga-admin-link inline-flex min-h-11 items-center" onClick={(event) => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
-    event.preventDefault()
-    onNavigate(action.href)
-  }}>{action.label}</a>
+  const manualHref = queueManualReviewHref(schedule, distribution, role)
+  const options = [action, manualHref && action?.href !== manualHref && { label: 'Manual identity review', href: manualHref }].filter(Boolean)
+  return <div className="flex flex-col items-start gap-1 md:items-end">
+    {!isDraft && (options.length ? options.map(({ label, href }) => <a key={href} href={href} className="ga-admin-link inline-flex min-h-11 items-center" onClick={(event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
+      event.preventDefault()
+      onNavigate(href)
+    }}>{label}</a>) : <span className="text-xs text-muted-copy">{schedule.status === 'SCHEDULED' ? 'Awaiting authorized verification' : 'No claim action'}</span>)}
+    {canEdit && <ScheduleActions schedule={schedule} busy={busy} onReschedule={onReschedule} onScheduleAction={onScheduleAction} />}
+  </div>
 }
 
 function QueueFilters({ searchInput, filtered, setSearchInput, status, onFilter, onClear, onStatusChange }) {
@@ -824,8 +842,8 @@ function QueueView({ distribution, queue, role, onNavigate, queueError, isLoadin
               <div className="hidden overflow-x-auto md:block">
                 <table className="w-full border-collapse text-left text-sm">
                   <caption className="sr-only">Beneficiary distribution schedules</caption>
-                  <thead><tr className="border-b border-line text-xs uppercase tracking-[0.08em] text-muted-copy"><th scope="col" className="px-3 py-3">Queue</th><th scope="col" className="px-3 py-3">Beneficiary</th><th scope="col" className="px-3 py-3">Time slot</th><th scope="col" className="px-3 py-3">Status</th>{canManageSchedules && <th scope="col" className="px-3 py-3 text-right">{isDraft ? 'Schedule action' : 'Next step'}</th>}</tr></thead>
-                  <tbody className="divide-y divide-line">{queue.schedules.map((schedule) => <tr key={schedule.scheduleId}><td className="px-3 py-4"><p className="text-lg font-black text-brand-navy">#{schedule.queueNumber}</p><p className="mt-1 text-xs text-muted-copy">{schedule.assignmentMethod === 'AUTOMATED_RULES' || schedule.assignedByAi ? 'Automatically assigned' : 'Staff assigned'}</p></td><td className="px-3 py-4"><p className="font-bold text-ink">{beneficiaryName(schedule.beneficiary)}</p><p className="mt-1 text-xs text-muted-copy">{schedule.beneficiary.sitioPurok ?? schedule.beneficiary.barangay?.barangayName}</p><ClaimProgress claim={schedule.claim} deliveryMode={distribution.deliveryMode} /></td><td className="px-3 py-4"><p className="font-semibold text-ink">{schedule.slot.sessionLabel}</p><p className="mt-1 text-xs text-muted-copy">{dateFormatter.format(new Date(schedule.slot.slotStart))} · {timeFormatter.format(new Date(schedule.slot.slotStart))}–{timeFormatter.format(new Date(schedule.slot.slotEnd))}</p><p className="mt-1 text-xs text-muted-copy">{schedule.slot.location}</p></td><td className="px-3 py-4"><StatusBadge status={schedule.status} /></td>{canManageSchedules && <td className="px-3 py-4 text-right">{canEditAppointment(schedule) ? <ScheduleActions schedule={schedule} busy={isScheduleBusy} onReschedule={onReschedule} onScheduleAction={onScheduleAction} /> : <QueueClaimAction schedule={schedule} distribution={distribution} role={role} onNavigate={onNavigate} />}</td>}</tr>)}</tbody>
+                  <thead><tr className="border-b border-line text-xs uppercase tracking-[0.08em] text-muted-copy"><th scope="col" className="px-3 py-3">Queue</th><th scope="col" className="px-3 py-3">Beneficiary</th><th scope="col" className="px-3 py-3">Time slot</th><th scope="col" className="px-3 py-3">Status</th>{canManageSchedules && <th scope="col" className="px-3 py-3 text-right">Actions</th>}</tr></thead>
+                  <tbody className="divide-y divide-line">{queue.schedules.map((schedule) => <tr key={schedule.scheduleId}><td className="px-3 py-4"><p className="text-lg font-black text-brand-navy">#{schedule.queueNumber}</p><p className="mt-1 text-xs text-muted-copy">{schedule.assignmentMethod === 'AUTOMATED_RULES' || schedule.assignedByAi ? 'Automatically assigned' : 'Staff assigned'}</p></td><td className="px-3 py-4"><p className="font-bold text-ink">{beneficiaryName(schedule.beneficiary)}</p><p className="mt-1 text-xs text-muted-copy">{schedule.beneficiary.sitioPurok ?? schedule.beneficiary.barangay?.barangayName}</p><ClaimProgress claim={schedule.claim} deliveryMode={distribution.deliveryMode} /></td><td className="px-3 py-4"><p className="font-semibold text-ink">{schedule.slot.sessionLabel}</p><p className="mt-1 text-xs text-muted-copy">{dateFormatter.format(new Date(schedule.slot.slotStart))} · {timeFormatter.format(new Date(schedule.slot.slotStart))}–{timeFormatter.format(new Date(schedule.slot.slotEnd))}</p><p className="mt-1 text-xs text-muted-copy">{schedule.slot.location}</p></td><td className="px-3 py-4"><StatusBadge status={schedule.status} /></td>{canManageSchedules && <td className="px-3 py-4 text-right"><QueueRowActions schedule={schedule} distribution={distribution} role={role} canEdit={canEditAppointment(schedule)} isDraft={isDraft} busy={isScheduleBusy} onNavigate={onNavigate} onReschedule={onReschedule} onScheduleAction={onScheduleAction} /></td>}</tr>)}</tbody>
                 </table>
               </div>
               <ul className="divide-y divide-line md:hidden" aria-label="Beneficiary distribution schedules">
@@ -847,11 +865,10 @@ function QueueView({ distribution, queue, role, onNavigate, queueError, isLoadin
                         <p className="mt-1 text-xs text-copy">{schedule.slot.location}</p>
                       </dd>
                     </dl>
-                    {canEditAppointment(schedule) ? <ScheduleActions schedule={schedule} busy={isScheduleBusy} mobile onReschedule={onReschedule} onScheduleAction={onScheduleAction} /> : <div className="pt-2">
+                    <div className="pt-2">
                       <ClaimProgress claim={schedule.claim} deliveryMode={distribution.deliveryMode} />
-                      {canManageSchedules && <><span className="mr-3 text-xs font-semibold text-muted-copy">Next step</span>
-                      <QueueClaimAction schedule={schedule} distribution={distribution} role={role} onNavigate={onNavigate} /></>}
-                    </div>}
+                      {canManageSchedules && <QueueRowActions schedule={schedule} distribution={distribution} role={role} canEdit={canEditAppointment(schedule)} isDraft={isDraft} busy={isScheduleBusy} onNavigate={onNavigate} onReschedule={onReschedule} onScheduleAction={onScheduleAction} />}
+                    </div>
                   </li>
                 ))}
               </ul>
