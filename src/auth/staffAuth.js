@@ -1015,6 +1015,7 @@ export async function removeBeneficiaryDocument(token, beneficiaryId, documentId
 async function downloadStaffFile(token, path, signal) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     headers: { Authorization: `Bearer ${currentStaffToken(token)}` },
+    cache: 'no-store',
     ...(signal ? { signal } : {}),
   })
   if (!response.ok) {
