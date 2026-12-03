@@ -7,7 +7,7 @@ import { ConfirmationDialog } from '../components/ui/confirmation-dialog.jsx'
 import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
-import { manualVerificationAllowed, eventVerificationLabel } from '../utils/claimVerification.js'
+import { manualVerificationAllowed, eventVerificationLabel, faceClaimVerificationHref } from '../utils/claimVerification.js'
 import PickupIdentityChecks from '../components/claims/PickupIdentityChecks.jsx'
 import {
   cancelDistributionSchedule,
@@ -614,7 +614,7 @@ function FacilitatorOperationsPage({ view, planning, session, onLogout, onNaviga
   )
 
   return (
-    <DashboardShell breadcrumbs={['Operations', 'Distributions', pageTitle]} currentPath={currentPath} distributionId={selectedDistribution?.distributionId} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={isAdmin && view !== 'qr'} user={session.user}>
+    <DashboardShell breadcrumbs={['Operations', view === 'qr' ? 'Claim verification' : 'Distributions', pageTitle]} currentPath={currentPath} distributionId={selectedDistribution?.distributionId} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={isAdmin && view !== 'qr'} user={session.user}>
       <header className="ga-page-header ga-page-header-with-actions border-b border-line pb-6">
         <div className="ga-page-heading">
           <p className="ga-eyebrow">{isAdmin ? 'Distribution administration' : isDswd ? 'DSWD claim review' : 'Assigned barangay operations'}</p>
@@ -1106,10 +1106,7 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
   const errorClaimHref = error?.claimId ? `/claim-accountability?${new URLSearchParams({ distribution: distribution.distributionId, claim: error.claimId })}` : ''
   const isAdmin = role === 'SYSTEM_ADMIN'
   const isFacilitator = role === 'BARANGAY_FACILITATOR'
-  const faceVerificationPath = `/biometrics?${new URLSearchParams({
-    view: 'verify', distribution: distribution.distributionId,
-    ...(error?.beneficiaryId ? { beneficiary: error.beneficiaryId } : {}),
-  })}`
+  const faceVerificationPath = faceClaimVerificationHref(distribution.distributionId, error?.beneficiaryId)
   const needsBiometric = result?.nextRequiredVerification === 'BIOMETRIC'
   const previewNeedsFace = preview?.nextRequiredVerification === 'BIOMETRIC'
   const claim = result?.claim
@@ -1158,7 +1155,7 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
               <div><dt className="text-xs font-semibold text-muted-copy">Release handled by</dt><dd className="mt-1 font-bold text-ink">{['PHYSICAL_GOODS', 'PHYSICAL_CASH'].includes(distribution.deliveryMode) ? 'Barangay Facilitator' : 'DSWD Staff'}</dd></div>
             </dl>
 
-            {distribution.verificationRequirement === 'QR_OR_BIOMETRIC' && <div className="mt-4 border-l-2 border-brand-blue bg-info-soft p-4 text-sm leading-6"><p>QR or live face match is enough for this event. Beneficiaries present their pass from the mobile app.</p>{!isAdmin && !result && <button type="button" disabled={busy} onClick={() => onNavigate(`/biometrics?view=verify&distribution=${encodeURIComponent(distribution.distributionId)}${preview?.beneficiary ? `&beneficiary=${encodeURIComponent(preview.beneficiary.beneficiaryId)}` : ''}`)} className="ga-btn-secondary mt-3"><Icon name="biometrics" className="size-4" />Use face match instead</button>}</div>}
+            {distribution.verificationRequirement === 'QR_OR_BIOMETRIC' && <div className="mt-4 border-l-2 border-brand-blue bg-info-soft p-4 text-sm leading-6"><p>QR or live face match is enough for this event. Beneficiaries present their pass from the mobile app.</p>{!isAdmin && !result && <button type="button" disabled={busy} onClick={() => onNavigate(faceClaimVerificationHref(distribution.distributionId, preview?.beneficiary?.beneficiaryId))} className="ga-btn-secondary mt-3"><Icon name="biometrics" className="size-4" />Use face match instead</button>}</div>}
 
             {distribution.verificationRequirement === 'QR_AND_BIOMETRIC' && !result && !preview && <div className="mt-4 border-l-2 border-brand-blue bg-info-soft p-4 text-sm leading-6">
               <p>Save the beneficiary’s QR check, then complete a live face check before releasing assistance.</p>
@@ -1216,7 +1213,7 @@ function QrVerificationView({ role, distribution, qrToken, setQrToken, error, pr
               <p className="mt-2 text-sm leading-6 text-copy">{result.walletTransactionCreated ? cashPickup ? 'The beneficiary can see the credit in My Assistance. Barangay staff record the cash handover at the pickup counter.' : 'The beneficiary can see the simulated credit in My Assistance.' : result.verificationComplete ? distribution.deliveryMode === 'PHYSICAL_GOODS' ? 'The assigned Barangay Facilitator records the goods handover.' : cashPickup ? 'DSWD records the approved cash credit. The assigned Barangay Facilitator then confirms the cash handover.' : 'DSWD records the simulated wallet credit.' : 'Next: DSWD or the assigned Barangay Facilitator completes the live face check. The claim remains pending until all identity checks pass.'}</p>
               <dl className="mt-5 space-y-3 border-t border-current/10 pt-4 text-sm"><div className="flex justify-between gap-4"><dt className="text-muted-copy">Beneficiary</dt><dd className="text-right font-bold text-ink">{beneficiaryName(claim?.beneficiary) || 'Verified beneficiary'}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Queue number</dt><dd className="font-bold tabular-nums text-ink">{claim?.schedule?.queueNumber ? `#${claim.schedule.queueNumber}` : 'Recorded'}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Claim status</dt><dd className="font-bold text-ink">{humanize(claim?.claimStatus)}</dd></div><div className="flex justify-between gap-4"><dt className="text-muted-copy">Claim reference</dt><dd className="max-w-48 truncate font-mono text-xs font-bold text-ink" title={claim?.claimId}>{claim?.claimId}</dd></div></dl>
               {needsBiometric && !isAdmin
-                ? <button type="button" onClick={() => onNavigate(`/biometrics?view=verify&distribution=${encodeURIComponent(claim.distributionId)}&beneficiary=${encodeURIComponent(claim.beneficiaryId)}`)} className="ga-btn-primary mt-5 w-full">Continue to live face check <Icon name="arrowRight" /></button>
+                ? <button type="button" onClick={() => onNavigate(faceClaimVerificationHref(claim.distributionId, claim.beneficiaryId))} className="ga-btn-primary mt-5 w-full">Continue to live face check <Icon name="arrowRight" /></button>
                 : <button type="button" onClick={() => onNavigate(`/claim-accountability?distribution=${encodeURIComponent(distribution.distributionId)}&claim=${encodeURIComponent(claim.claimId)}`)} className="ga-btn-primary mt-5 w-full">{isFacilitator && result.verificationComplete && (distribution.deliveryMode === 'PHYSICAL_GOODS' || claim.cashCreditRecorded) ? 'Continue to physical handover' : 'View claim record'}<Icon name="arrowRight" /></button>}
               <button type="button" onClick={onReset} className="ga-btn-secondary mt-3 w-full">{isAdmin ? 'Check another QR claim' : 'Scan next beneficiary'}</button>
             </section>

@@ -10,6 +10,7 @@ import { toast } from 'sonner'
 import { accountReturnPath } from './auth/account-return-path.js'
 import { Toaster } from './components/ui/sonner.jsx'
 import { ContentLoader, PageLoader } from './components/ui/spinner.jsx'
+import { FACE_CLAIM_VERIFICATION_PATH } from './utils/claimVerification.js'
 
 const DashboardShell = lazy(() => import('./components/layout/DashboardShell.jsx'))
 const ReportsAuditPage = lazy(() => import('./pages/ReportsAuditPage.jsx'))
@@ -38,8 +39,8 @@ const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx')
 const BurialReferralPage = lazy(() => import('./pages/BurialReferralPage.jsx'))
 const schedulerPaths = ['/admin/distribution-scheduler', '/facilitator/schedules']
 const queuePaths = ['/admin/schedules', '/facilitator/queue', '/dswd/schedules', ...schedulerPaths]
-const staffPaths = new Set(['/dashboard', '/account', '/assistant', '/manual-verification', '/burial-referrals', '/admin/staff-security', '/admin/administration', ...queuePaths, '/admin/verify-claims', '/dswd/verify-claims', '/notifications', '/help-cases', '/service-review', '/biometrics', '/facilitator/qr-verification', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/reports', '/audit-logs', '/beneficiaries', '/enrollments', '/programs', '/distributions/manage'])
-const staffPathsWithoutAssistant = new Set(['/service-review', '/notifications', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/queue', '/facilitator/qr-verification'])
+const staffPaths = new Set(['/dashboard', '/account', '/assistant', '/manual-verification', FACE_CLAIM_VERIFICATION_PATH, '/burial-referrals', '/admin/staff-security', '/admin/administration', ...queuePaths, '/admin/verify-claims', '/dswd/verify-claims', '/notifications', '/help-cases', '/service-review', '/biometrics', '/facilitator/qr-verification', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/reports', '/audit-logs', '/beneficiaries', '/enrollments', '/programs', '/distributions/manage'])
+const staffPathsWithoutAssistant = new Set(['/service-review', '/notifications', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/queue', '/facilitator/qr-verification', FACE_CLAIM_VERIFICATION_PATH])
 
 const publicTitles = {
   '/': 'Assistance information', '/privacy': 'Privacy notice', '/login': 'Staff sign in',
@@ -54,7 +55,8 @@ function currentPath() {
 
 function App() {
   const [route, setRoute] = useState(() => ({ path: currentPath(), search: window.location.search }))
-  const path = route.path
+  const path = route.path === '/biometrics' && new URLSearchParams(route.search).get('view') === 'verify'
+    ? FACE_CLAIM_VERIFICATION_PATH : route.path
   const pendingNavigation = useRef(null)
   const [pageDetails, setPageDetails] = useState(null)
   const [pendingLogin, setPendingLogin] = useState(null)
@@ -226,9 +228,9 @@ function App() {
     )
   } else if (path === '/manual-verification') {
     page = session.accessToken && session.user ? <ManualVerificationPage key={`${session.user.userId}:${session.user.role}:${session.user.barangayId || ''}`} session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} /> : <SessionExpiredPage onLogin={backToLogin} />
-  } else if (path === '/biometrics') {
+  } else if (path === '/biometrics' || path === FACE_CLAIM_VERIFICATION_PATH) {
     page = session.accessToken && session.user ? (
-      <BiometricIdentityPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
+      <BiometricIdentityPage key={path} verificationOnly={path === FACE_CLAIM_VERIFICATION_PATH} session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
     ) : (
       <SessionExpiredPage onLogin={backToLogin} />
     )

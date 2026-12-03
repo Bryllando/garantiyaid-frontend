@@ -15,7 +15,7 @@ test('handoffs name responsible staff, open permitted checks, and keep receipts 
     assert.ok(initial.every((step) => step.owner))
     assert.match(initial[3].href, role === 'SYSTEM_ADMIN' ? /admin\/verify-claims/ : role === 'DSWD_STAFF' ? /dswd\/verify-claims/ : /facilitator\/qr-verification/)
     const pending = beneficiaryJourney(enrollment, event, records, role)
-    assert.match(pending[3].href, role === 'SYSTEM_ADMIN' ? /claim=claim-1/ : /view=verify&beneficiary=person-1/)
+    assert.match(pending[3].href, role === 'SYSTEM_ADMIN' ? /claim=claim-1/ : /\/claim-verification\/face\?.*beneficiary=person-1/)
     assert.equal(pending[5].href, undefined)
     const released = beneficiaryJourney(enrollment, event, { ...records, claim: { ...records.claim, claimStatus: 'CLAIMED' } }, role)
     assert.equal(released[4].complete, true)
@@ -48,7 +48,7 @@ test('missing, missed and cancelled appointments require recovery; closed events
   }
   const signature = beneficiaryJourney(enrollment, { ...event, verificationRequirement: 'BIOMETRIC_AND_SIGNATURE' }, { ...records, claim: { ...records.claim, biometricVerified: true } }, 'DSWD_STAFF')
   assert.equal(signature[3].detail, 'Still required: signature.')
-  assert.match(signature[3].href, /view=verify&beneficiary=person-1/)
+  assert.match(signature[3].href, /\/claim-verification\/face\?.*beneficiary=person-1/)
 })
 
 test('assistance stages distinguish approval, assignment, verification and release', () => {

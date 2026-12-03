@@ -16,3 +16,19 @@ export function eventVerificationLabel(event) {
   return manualVerificationAllowed(event) && event.verificationRequirement !== 'MANUAL'
     ? `${event.verificationRequirement === 'QR' ? 'QR code' : label} OR manual staff verification + acknowledgment/signature` : label
 }
+export const FACE_CLAIM_VERIFICATION_PATH = '/claim-verification/face'
+
+export function canPerformLiveIdentityChecks(role) {
+  return role === 'DSWD_STAFF' || role === 'BARANGAY_FACILITATOR'
+}
+
+export function faceClaimVerificationHref(distributionId, beneficiaryId) {
+  const query = new URLSearchParams()
+  if (distributionId) query.set('distribution', distributionId)
+  if (beneficiaryId) query.set('beneficiary', beneficiaryId)
+  return query.size ? `${FACE_CLAIM_VERIFICATION_PATH}?${query}` : FACE_CLAIM_VERIFICATION_PATH
+}
+
+export function faceVerificationAllowed(event) {
+  return event?.status === 'OPEN' && ['BIOMETRIC', 'QR_OR_BIOMETRIC', 'QR_AND_BIOMETRIC', 'BIOMETRIC_AND_SIGNATURE'].includes(event.verificationRequirement)
+}

@@ -164,12 +164,16 @@ try {
   await expect(page.getByRole('button', { name: 'Verify face and continue to signature' })).toBeDisabled()
   failClaimRead = false
   await page.getByRole('button', { name: 'Retry saved verification' }).click()
+  await expect(page.getByRole('button', { name: 'Start live camera', exact: true })).toBeEnabled()
+  await page.locator('#verification-face-capture').setInputFiles(faceImage)
   await expect(page.getByRole('button', { name: 'Verify face and continue to signature' })).toBeEnabled()
 
   mode = 'switch'; holdClaimRead = true; faceVerified = true
   await page.goto(bioUrl)
   await expect.poll(() => Boolean(releaseClaimRead)).toBe(true)
   await page.getByLabel('Scheduled beneficiary').selectOption(recipient.beneficiaryId)
+  await expect(page.getByRole('button', { name: 'Start live camera', exact: true })).toBeEnabled()
+  await page.locator('#verification-face-capture').setInputFiles(faceImage)
   await expect(page.getByRole('button', { name: 'Verify face and continue to signature' })).toBeEnabled()
   holdClaimRead = false
   releaseClaimRead()

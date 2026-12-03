@@ -1,11 +1,11 @@
 import { activeDisputeStatuses } from './eventOperations.js'
-import { manualVerificationAllowed } from './claimVerification.js'
+import { canPerformLiveIdentityChecks, faceClaimVerificationHref, manualVerificationAllowed } from './claimVerification.js'
 
 export function queueManualReviewHref(schedule, distribution, role) {
   const beneficiaryId = schedule.beneficiaryId || schedule.beneficiary?.beneficiaryId
   if (!beneficiaryId || schedule.claim || distribution.status !== 'OPEN'
     || !['SCHEDULED', 'CHECKED_IN'].includes(schedule.status)
-    || !['BARANGAY_FACILITATOR', 'DSWD_STAFF'].includes(role) || !manualVerificationAllowed(distribution)) return null
+    || !canPerformLiveIdentityChecks(role) || !manualVerificationAllowed(distribution)) return null
   const scope = new URLSearchParams({ distribution: distribution.distributionId, beneficiary: beneficiaryId })
   return `/manual-verification?${scope}`
 }
@@ -24,10 +24,8 @@ export function queueNextAction(schedule, distribution, role) {
   if (['QR', 'QR_AND_BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(distribution.verificationRequirement)) {
     return { label: 'Check QR', href: `${role === 'SYSTEM_ADMIN' ? '/admin/verify-claims' : role === 'DSWD_STAFF' ? '/dswd/verify-claims' : '/facilitator/qr-verification'}?${scope}` }
   }
-  if (['BARANGAY_FACILITATOR', 'DSWD_STAFF'].includes(role) && ['BIOMETRIC', 'BIOMETRIC_AND_SIGNATURE'].includes(distribution.verificationRequirement)) {
-    scope.set('view', 'verify')
-    scope.set('beneficiary', schedule.beneficiaryId || schedule.beneficiary.beneficiaryId)
-    return { label: 'Verify identity', href: `/biometrics?${scope}` }
+  if (canPerformLiveIdentityChecks(role) && ['BIOMETRIC', 'BIOMETRIC_AND_SIGNATURE'].includes(distribution.verificationRequirement)) {
+    return { label: 'Live face verification', href: faceClaimVerificationHref(distribution.distributionId, schedule.beneficiaryId || schedule.beneficiary?.beneficiaryId) }
   }
   return null
 }
@@ -76,11 +74,11 @@ export function claimWorkflow(claim, distribution, role) {
   }
   const face = pending.some((item) => item.key === 'BIOMETRIC')
   const qr = pending.some((item) => item.key === 'QR')
-  const canVerifyFace = ['DSWD_STAFF', 'BARANGAY_FACILITATOR'].includes(role)
+  const canVerifyFace = canPerformLiveIdentityChecks(role)
   const canVerifyQr = ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR'].includes(role)
   return { ...base, label: face && !qr ? 'Awaiting face verification' : 'Verification incomplete', owner: qr && !face ? 'Admin / DSWD / Barangay staff' : 'DSWD / Barangay staff', next: pending.length ? `Still required: ${pending.map((item) => item.label.toLowerCase()).join(event.verificationRequirement === 'QR_OR_BIOMETRIC' ? ' OR ' : ', ')}.` : 'Review the recorded claim; verification has not been confirmed.',
     ...(event.status === 'OPEN' && qr && canVerifyQr ? { action: 'Open QR verification', href: `${role === 'SYSTEM_ADMIN' ? '/admin/verify-claims' : role === 'DSWD_STAFF' ? '/dswd/verify-claims' : '/facilitator/qr-verification'}?${scope}` }
-      : event.status === 'OPEN' && pending.length && canVerifyFace ? { action: 'Continue identity checks', href: `/biometrics?${scope}&view=verify&beneficiary=${encodeURIComponent(claim.beneficiaryId || claim.beneficiary?.beneficiaryId)}` } : {}),
+      : event.status === 'OPEN' && pending.length && canVerifyFace ? { action: 'Continue identity checks', href: faceClaimVerificationHref(distributionId, claim.beneficiaryId || claim.beneficiary?.beneficiaryId) } : {}),
   }
 }
 

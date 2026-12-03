@@ -3,6 +3,7 @@ import { bindStaffToken, clearLoginToken, currentStaffToken, noteLoginTime, stor
 import { ASSISTANT_HISTORY_KEY } from '../components/assistant/conversation-history.js'
 import { PUSH_DRAFTS_KEY } from '../utils/pushDrafts.js'
 import { BIOMETRIC_FOLLOW_UP_KEY } from '../utils/biometricFollowUp.js'
+import { canPerformLiveIdentityChecks, FACE_CLAIM_VERIFICATION_PATH } from '../utils/claimVerification.js'
 
 const API_CONNECTION_ERROR = 'Unable to connect to GarantiyAid. Check your connection and try again. If the problem continues, contact your system administrator.'
 const apiRetryAt = new Map()
@@ -1678,8 +1679,20 @@ export const STAFF_ROLE_LABELS = Object.freeze({
 })
 
 const overviewItem = { label: 'Overview', icon: 'overview', href: '/dashboard' }
-const qrVerificationItem = { label: 'QR verification', icon: 'qr', preserveDistribution: true }
-const manualIdentityItem = { label: 'Manual identity review', icon: 'idCard', href: '/manual-verification', preserveDistribution: true }
+function claimVerificationMenu(role, qrPath, section) {
+  return {
+    label: 'Claim verification',
+    section,
+    icon: 'idCard',
+    children: [
+      { label: 'QR verification', icon: 'qr', href: qrPath, preserveDistribution: true },
+      ...(canPerformLiveIdentityChecks(role) ? [
+        { label: 'Live face verification', icon: 'biometrics', href: FACE_CLAIM_VERIFICATION_PATH, preserveDistribution: true },
+        { label: 'Manual identity review', icon: 'idCard', href: '/manual-verification', preserveDistribution: true },
+      ] : []),
+    ],
+  }
+}
 
 const dashboardNavigation = Object.freeze({
   SYSTEM_ADMIN: [
@@ -1691,7 +1704,7 @@ const dashboardNavigation = Object.freeze({
       { label: 'Biometric records', href: '/biometrics' },
     ] },
     { label: 'Assistance programs', icon: 'programs', href: '/programs' },
-    { ...qrVerificationItem, section: 'Distribution day', href: '/admin/verify-claims' },
+    claimVerificationMenu('SYSTEM_ADMIN', '/admin/verify-claims', 'Distribution day'),
     { label: 'Distributions', icon: 'distributions', children: [
       { label: 'Distribution events', href: '/distributions/manage' },
       { label: 'AI distribution scheduler', href: '/admin/distribution-scheduler', preserveDistribution: true },
@@ -1720,15 +1733,12 @@ const dashboardNavigation = Object.freeze({
       { label: 'Enrollment review', href: '/enrollments' },
       { label: 'Beneficiaries', href: '/beneficiaries' },
       { label: 'Burial referrals', href: '/burial-referrals' },
+      { label: 'Biometric records', href: '/biometrics' },
     ] },
-    { ...qrVerificationItem, section: 'Distribution day', href: '/dswd/verify-claims' },
-    manualIdentityItem,
-    { label: 'Identity & claims', icon: 'biometrics', children: [
-      { label: 'Biometric identity', href: '/biometrics' },
-      { label: 'Claim accountability', href: '/claim-accountability' },
-    ] },
+    claimVerificationMenu('DSWD_STAFF', '/dswd/verify-claims', 'Distribution day'),
     { label: 'Distribution & funds', icon: 'monitoring', children: [
       { label: 'Assigned schedules', href: '/dswd/schedules', preserveDistribution: true },
+      { label: 'Claim accountability', href: '/claim-accountability' },
       { label: 'Live monitoring', href: '/dswd/live-dashboard' },
       { label: 'Ledger', href: '/dswd/ledger' },
     ] },
@@ -1748,12 +1758,11 @@ const dashboardNavigation = Object.freeze({
       { label: 'Beneficiaries', href: '/beneficiaries' },
       { label: 'Burial referrals', href: '/burial-referrals' },
       { label: 'Enrollments', href: '/enrollments' },
-      { label: 'Biometric identity', href: '/biometrics' },
+      { label: 'Biometric records', href: '/biometrics' },
       { label: 'Assistance programs', href: '/programs' },
     ] },
     { label: 'AI distribution scheduler', section: 'Distribution day', icon: 'calendar', href: '/facilitator/schedules' },
-    { ...qrVerificationItem, href: '/facilitator/qr-verification' },
-    manualIdentityItem,
+    claimVerificationMenu('BARANGAY_FACILITATOR', '/facilitator/qr-verification'),
     { label: 'Distribution operations', icon: 'queue', children: [
       { label: 'Queue & schedules', href: '/facilitator/queue', preserveDistribution: true },
       { label: 'Releases & receipts', href: '/claim-accountability' },

@@ -3,7 +3,7 @@ import DashboardShell from '../components/layout/DashboardShell.jsx'
 import ClaimSignaturePad from '../components/claims/ClaimSignaturePad.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { SkeletonRows } from '../components/ui/skeleton.jsx'
-import { manualVerificationAllowed } from '../utils/claimVerification.js'
+import { canPerformLiveIdentityChecks, manualVerificationAllowed } from '../utils/claimVerification.js'
 import { getAuthErrorMessage, isSessionExpiredError, requestOpenDistributions, requestAllDistributionSchedules, requestDistributionClaim, requestDistributionClaims, submitClaimSignature, verifyManualClaim } from '../auth/staffAuth.js'
 
 const fullName = (person) => [person?.firstName, person?.middleName, person?.lastName].filter(Boolean).join(' ')
@@ -29,7 +29,7 @@ export default function ManualVerificationPage({ session, onLogout, onNavigate, 
   const [notes, setNotes] = useState('')
   const [confirmed, setConfirmed] = useState(false)
   const errorRef = useRef(null)
-  const canVerify = ['DSWD_STAFF', 'BARANGAY_FACILITATOR'].includes(session.user.role)
+  const canVerify = canPerformLiveIdentityChecks(session.user.role)
   const event = events.find((item) => item.distributionId === eventId)
   const selected = schedules.find((item) => item.beneficiaryId === beneficiaryId)
   const ready = Boolean(event && selected && !loading && !loadingClaim && !claimUnavailable && loadedClaimKey === `${eventId}:${beneficiaryId}`)
@@ -94,7 +94,7 @@ export default function ManualVerificationPage({ session, onLogout, onNavigate, 
     finally { setBusy(false) }
   }
 
-  return <DashboardShell currentPath="/manual-verification" distributionId={event?.distributionId} pageTitle="Manual identity review" user={session.user} accessToken={session.accessToken} onLogout={onLogout} onNavigate={onNavigate}>
+  return <DashboardShell breadcrumbs={['Operations', 'Claim verification', 'Manual identity review']} currentPath="/manual-verification" distributionId={event?.distributionId} pageTitle="Manual identity review" user={session.user} accessToken={session.accessToken} onLogout={onLogout} onNavigate={onNavigate}>
     <section aria-labelledby="manual-review-heading" className="mx-auto w-full max-w-4xl p-4 sm:p-8">
       <header className="ga-page-header border-b border-line pb-6"><p className="ga-eyebrow">Distribution day</p><h1 id="manual-review-heading" className="ga-page-title">Manual identity review</h1><p className="ga-page-copy">Review the scheduled person using the office-approved basis, then collect acknowledgment. Release is recorded separately.</p></header>
       {error && <div ref={errorRef} tabIndex={-1} role="alert" className="mt-5 rounded-lg border border-red-200 bg-danger-soft p-4"><p>{error}</p><button type="button" disabled={busy} onClick={() => { setError(''); setReload((v) => v + 1) }} className="ga-btn-secondary mt-3">Reload saved status</button></div>}

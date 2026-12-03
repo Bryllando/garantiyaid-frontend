@@ -47,8 +47,8 @@ test('verification describes only the controls required for this event', () => {
   const faceEvent = { ...event, verificationRequirement: 'QR_AND_BIOMETRIC' }
   assert.equal(claimWorkflow(pending, faceEvent, 'SYSTEM_ADMIN').label, 'Awaiting face verification')
   assert.equal(claimWorkflow(pending, faceEvent, 'SYSTEM_ADMIN').href, undefined)
-  assert.match(claimWorkflow(pending, faceEvent, 'BARANGAY_FACILITATOR').href, /view=verify&beneficiary=person-1/)
-  assert.match(claimWorkflow({ ...pending, signatureVerified: false }, { ...event, verificationRequirement: 'BIOMETRIC_AND_SIGNATURE' }, 'DSWD_STAFF').href, /view=verify&beneficiary=person-1/)
+  assert.match(claimWorkflow(pending, faceEvent, 'BARANGAY_FACILITATOR').href, /^\/claim-verification\/face\?distribution=event%2F1&beneficiary=person-1$/)
+  assert.match(claimWorkflow({ ...pending, signatureVerified: false }, { ...event, verificationRequirement: 'BIOMETRIC_AND_SIGNATURE' }, 'DSWD_STAFF').href, /^\/claim-verification\/face\?distribution=event%2F1&beneficiary=person-1$/)
   assert.match(claimWorkflow({ ...pending, qrVerified: false }, event, 'DSWD_STAFF').href, /^\/dswd\/verify-claims\?/)
 })
 

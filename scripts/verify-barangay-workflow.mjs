@@ -141,7 +141,7 @@ try {
   await page.getByRole('button', { name: 'Try again', exact: true }).click()
   await expect(page.getByRole('cell', { name: 'Maria Santos', exact: false })).toBeVisible()
   await page.getByLabel('Distribution event', { exact: true }).selectOption('event-2')
-  await expect(page.getByRole('link', { name: 'Verify identity', exact: true }).first()).toHaveAttribute('href', '/biometrics?distribution=event-2&view=verify&beneficiary=person-1')
+  await expect(page.getByRole('link', { name: 'Live face verification', exact: true }).first()).toHaveAttribute('href', '/claim-verification/face?distribution=event-2&beneficiary=person-1')
   await expect(page.getByRole('link', { name: 'Review claim', exact: true })).toHaveCount(0)
   await page.getByLabel('Distribution event', { exact: true }).selectOption('event-1')
   await page.getByRole('link', { name: 'Review claim', exact: true }).first().click()

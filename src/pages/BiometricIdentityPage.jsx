@@ -16,7 +16,7 @@ import { ConfirmationDialog } from '../components/ui/confirmation-dialog.jsx'
 import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
-import { eventVerificationLabel } from '../utils/claimVerification.js'
+import { canPerformLiveIdentityChecks, eventVerificationLabel, FACE_CLAIM_VERIFICATION_PATH, faceClaimVerificationHref, faceVerificationAllowed } from '../utils/claimVerification.js'
 import {
   deleteBiometricEnrollment,
   getAuthErrorMessage,
@@ -29,6 +29,7 @@ import {
   requestBiometricStatus,
   requestDistribution,
   requestAllDistributions,
+  requestOpenDistributions,
   requestDistributionClaim,
   requestDistributionClaims,
   requestAllDistributionSchedules,
@@ -343,15 +344,16 @@ function CaptureChecklist() {
   )
 }
 
-function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired }) {
+function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired, verificationOnly = false }) {
   const role = session.user.role
   const canCapture = role === 'BARANGAY_FACILITATOR'
-  const canVerify = canCapture || role === 'DSWD_STAFF'
+  const canVerify = canPerformLiveIdentityChecks(role)
+  const verificationDenied = verificationOnly && !canVerify
   const canReenroll = role === 'SYSTEM_ADMIN' || canCapture
   const canReviewDuplicates = role === 'SYSTEM_ADMIN' || role === 'DSWD_STAFF'
   const [view, setView] = useState(() => {
+    if (verificationOnly) return 'verify'
     const requested = new URLSearchParams(window.location.search).get('view')
-    if (requested === 'verify' && canVerify) return 'verify'
     if (requested === 'duplicates' && canReviewDuplicates) return 'duplicates'
     if (requested === 'history') return 'history'
     return 'enrollment'
@@ -367,6 +369,8 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   const [beneficiaryId, setBeneficiaryId] = useState(() => new URLSearchParams(window.location.search).get('beneficiary') ?? '')
   const [distributionId, setDistributionId] = useState(() => new URLSearchParams(window.location.search).get('distribution') ?? '')
   const [linkedDistributionId] = useState(distributionId)
+  const selectedDistribution = distributions.find((item) => item.distributionId === distributionId)
+  const selectedFaceDistribution = faceVerificationAllowed(selectedDistribution) ? selectedDistribution : null
   const [consents, setConsents] = useState([])
   const [profile, setProfile] = useState(null)
   const [enrollmentError, setEnrollmentError] = useState(null)
@@ -376,7 +380,7 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   const [scheduleResult, setScheduleResult] = useState(null)
   const [scheduleReload, setScheduleReload] = useState(0)
   const scheduleKey = `${distributionId}/${scheduleReload}`
-  const isLoadingSchedules = Boolean(distributionId) && scheduleResult?.key !== scheduleKey
+  const isLoadingSchedules = Boolean(selectedFaceDistribution) && scheduleResult?.key !== scheduleKey
   const scheduleError = scheduleResult?.key === scheduleKey ? scheduleResult.error : ''
   const [attemptData, setAttemptData] = useState(null)
   const [attemptError, setAttemptError] = useState('')
@@ -389,7 +393,7 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   const [claimRead, setClaimRead] = useState(null)
   const [claimReload, setClaimReload] = useState(0)
   const claimKey = `${distributionId}/${beneficiaryId}/${claimReload}`
-  const loadingClaim = Boolean(distributionId && beneficiaryId) && claimRead?.key !== claimKey
+  const loadingClaim = Boolean(selectedFaceDistribution && beneficiaryId) && claimRead?.key !== claimKey
   const claimError = claimRead?.key === claimKey ? claimRead.error : ''
   const [signatureRequest, setSignatureRequest] = useState(null)
   const retryingSignature = Boolean(signatureRequest && signatureRequest.claimId === verificationResult?.claim?.claimId)
@@ -413,19 +417,26 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
 
   useEffect(() => {
     const url = new URL(window.location.href)
-    url.searchParams.set('view', view)
+    if (verificationOnly) {
+      url.pathname = FACE_CLAIM_VERIFICATION_PATH
+      url.searchParams.delete('view')
+    } else {
+      url.searchParams.set('view', view)
+    }
     for (const [key, value] of Object.entries({ distribution: distributionId, beneficiary: beneficiaryId, result: view === 'history' ? attemptResult : '', page: view === 'history' && attemptPage > 1 ? String(attemptPage) : '', attempt: view === 'history' ? reviewAttemptId : '', reviewBeneficiary: view === 'history' && reviewAttemptId ? reviewBeneficiaryId : '' })) {
       if (value) url.searchParams.set(key, value)
       else url.searchParams.delete(key)
     }
     window.history.replaceState({}, '', url)
-  }, [attemptPage, attemptResult, beneficiaryId, distributionId, reviewAttemptId, reviewBeneficiaryId, view])
+  }, [attemptPage, attemptResult, beneficiaryId, distributionId, reviewAttemptId, reviewBeneficiaryId, verificationOnly, view])
 
   useEffect(() => {
+    if (verificationDenied) return undefined
     let active = true
-    requestAllDistributions(session.accessToken)
+    const request = verificationOnly ? requestOpenDistributions : requestAllDistributions
+    request(session.accessToken)
       .then(async (items) => {
-        if (linkedDistributionId && !items.some((item) => item.distributionId === linkedDistributionId)) {
+        if (!verificationOnly && linkedDistributionId && !items.some((item) => item.distributionId === linkedDistributionId)) {
           items = [await requestDistribution(session.accessToken, linkedDistributionId), ...items]
         }
         if (!active) return
@@ -435,9 +446,10 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
       .catch((error) => { if (active) { setWorkspaceError(getAuthErrorMessage(error)); if (isSessionExpiredError(error)) onSessionExpired() } })
       .finally(() => { if (active) setIsLoading(false) })
     return () => { active = false }
-  }, [linkedDistributionId, onSessionExpired, session.accessToken, workspaceReload])
+  }, [linkedDistributionId, onSessionExpired, session.accessToken, verificationDenied, verificationOnly, workspaceReload])
 
   useEffect(() => {
+    if (verificationOnly) return undefined
     let active = true
     requestBeneficiaryList(session.accessToken, { ...beneficiaryQuery, pageSize: 20, status: 'ACTIVE' })
       .then((data) => {
@@ -451,7 +463,7 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
       })
       .catch((error) => { if (active) { setBeneficiaryResult({ key: beneficiaryKey, error: getAuthErrorMessage(error) }); if (isSessionExpiredError(error)) onSessionExpired() } })
     return () => { active = false }
-  }, [beneficiaryKey, beneficiaryQuery, onSessionExpired, session.accessToken])
+  }, [beneficiaryKey, beneficiaryQuery, onSessionExpired, session.accessToken, verificationOnly])
 
   useEffect(() => {
     if (!beneficiaryId || view !== 'enrollment') return undefined
@@ -473,32 +485,32 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   }, [beneficiaryId, onSessionExpired, profileKey, session.accessToken, view])
 
   useEffect(() => {
-    if (!distributionId || !beneficiaryId || view !== 'verify') return undefined
+    if (!canVerify || !selectedFaceDistribution || !beneficiaryId || view !== 'verify') return undefined
     let active = true
     loadSavedVerification(session.accessToken, distributionId, beneficiaryId)
       .then((result) => { if (active) { setVerificationResult(result); setClaimRead({ key: claimKey }); if (result) setVerificationError(null) } })
       .catch((error) => { if (active) { setClaimRead({ key: claimKey, error: getAuthErrorMessage(error) }); if (isSessionExpiredError(error)) onSessionExpired() } })
     return () => { active = false }
-  }, [beneficiaryId, claimKey, distributionId, onSessionExpired, session.accessToken, view])
+  }, [beneficiaryId, canVerify, claimKey, distributionId, onSessionExpired, selectedFaceDistribution, session.accessToken, view])
 
   useEffect(() => {
-    if (!distributionId || view !== 'verify') return undefined
+    if (!canVerify || !selectedFaceDistribution || view !== 'verify') return undefined
     let active = true
     requestAllDistributionSchedules(session.accessToken, distributionId)
       .then((rows) => { if (active) { setSchedules(rows); setScheduleResult({ key: scheduleKey }) } })
       .catch((error) => { if (active) { setSchedules([]); setScheduleResult({ key: scheduleKey, error: getAuthErrorMessage(error) }); if (isSessionExpiredError(error)) onSessionExpired() } })
     return () => { active = false }
-  }, [distributionId, onSessionExpired, scheduleKey, session.accessToken, view])
+  }, [canVerify, distributionId, onSessionExpired, scheduleKey, selectedFaceDistribution, session.accessToken, view])
 
   useEffect(() => {
-    if (!distributionId || reviewAttemptId) return undefined
+    if (verificationOnly || !distributionId || reviewAttemptId) return undefined
     let active = true
     requestBiometricAttempts(session.accessToken, distributionId, { page: attemptPage, pageSize: 20, result: attemptResult })
       .then((data) => { if (active) { setAttemptData(data); setAttemptError('') } })
       .catch((error) => { if (active) { setAttemptData(null); setAttemptError(getAuthErrorMessage(error)); if (isSessionExpiredError(error)) onSessionExpired() } })
       .finally(() => { if (active) setIsLoadingAttempts(false) })
     return () => { active = false }
-  }, [attemptPage, attemptResult, distributionId, onSessionExpired, reloadAttempts, reviewAttemptId, session.accessToken])
+  }, [attemptPage, attemptResult, distributionId, onSessionExpired, reloadAttempts, reviewAttemptId, session.accessToken, verificationOnly])
 
   async function submitConsent(event) {
     event.preventDefault()
@@ -544,7 +556,7 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
 
   async function submitVerification(event) {
     event.preventDefault()
-    if (loadingClaim || claimError || isSubmitting) return
+    if (!selectedFaceDistribution || loadingClaim || claimError || isSubmitting) return
     const form = event.currentTarget
     const selectedSchedule = form.elements.beneficiaryId.value
     setVerificationError(null)
@@ -557,13 +569,11 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
       if (result.verificationComplete) setSchedules((current) => current.filter((schedule) => schedule.beneficiaryId !== selectedSchedule))
       toast.success(result.verificationComplete ? 'Identity verification complete.' : 'Face verified successfully.', { description: result.nextRequiredVerification === 'SIGNATURE' ? 'Collect the beneficiary signature to complete verification.' : result.nextRequiredVerification ? `${humanize(result.nextRequiredVerification)} verification is still required.` : 'Release or wallet credit is still a separate step.' })
       form.reset()
-      setReloadAttempts((value) => value + 1)
     } catch (error) {
       setVerificationResult(null)
       if (isSessionExpiredError(error)) return onSessionExpired()
       setVerificationError({ code: error.code, message: getAuthErrorMessage(error) })
       if (!error.status || error.status >= 500 || error.code === 'DUPLICATE_CLAIM') setClaimReload((value) => value + 1)
-      setReloadAttempts((value) => value + 1)
     } finally { setIsSubmitting(false) }
   }
 
@@ -636,49 +646,38 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
     onNavigate(`${href}&attempt=${encodeURIComponent(attempt.attemptId)}&reviewBeneficiary=${encodeURIComponent(attempt.beneficiaryId)}`)
   }
 
-  function switchVerificationWorkspace(nextView) {
-    setEnrollmentError(null)
-    setVerificationError(null)
-    setVerificationResult(null)
-    setSignatureRequest(null)
-    if (nextView === 'enrollment') setReloadProfile((value) => value + 1)
-    else setClaimReload((value) => value + 1)
-    setView(nextView)
-    requestAnimationFrame(() => document.querySelector('[aria-label="Biometric work areas"] [aria-selected="true"]')?.focus())
-  }
-
   const reviewingAttempt = view === 'history' && Boolean(reviewAttemptId) && role === 'SYSTEM_ADMIN'
   const selectedBeneficiary = profileResult?.beneficiary?.beneficiaryId === beneficiaryId ? profileResult.beneficiary
     : pickedBeneficiary?.beneficiaryId === beneficiaryId ? pickedBeneficiary : beneficiaries.find((item) => item.beneficiaryId === beneficiaryId)
-  const selectedDistribution = distributions.find((item) => item.distributionId === distributionId)
   const activeConsent = consents.find((consent) => consent.consentStatus === 'ACTIVE')
-  const verificationDistributions = distributions.filter((item) => item.status === 'OPEN' && !['QR', 'MANUAL'].includes(item.verificationRequirement))
+  const verificationDistributions = distributions.filter(faceVerificationAllowed)
   const claimCandidates = schedules.filter((schedule) => ['SCHEDULED', 'CHECKED_IN'].includes(schedule.status) && !['VERIFIED', 'CLAIMED', 'VOIDED', 'REJECTED'].includes(schedule.claim?.claimStatus))
   const tabs = [
     ['enrollment', canCapture ? 'Consent & enrollment' : 'Profiles & consent'],
-    ...(canVerify ? [['verify', 'Claim verification']] : []),
     ...(canReviewDuplicates ? [['duplicates', 'Duplicate review']] : []),
     ['history', 'Attempt history'],
   ]
 
+  const pageTitle = verificationOnly ? 'Live face verification' : 'Biometric records'
+  const breadcrumbs = ['Operations', verificationOnly ? 'Claim verification' : 'Identity assurance', pageTitle]
   return (
-    <DashboardShell breadcrumbs={['Operations', 'Identity assurance', 'Biometric identity']} currentPath="/biometrics" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Biometric identity" showAssistant={view === 'enrollment'} user={session.user}>
+    <DashboardShell breadcrumbs={breadcrumbs} currentPath={verificationOnly ? FACE_CLAIM_VERIFICATION_PATH : '/biometrics'} distributionId={verificationOnly ? selectedFaceDistribution?.distributionId : undefined} onLogout={onLogout} onNavigate={onNavigate} pageTitle={pageTitle} showAssistant={view === 'enrollment'} user={session.user}>
       <header className="ga-page-header flex flex-col gap-5 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
-        <div><p className="ga-eyebrow">{reviewingAttempt ? 'Biometric records' : 'Consent-led identity assurance'}</p><h1 className="ga-page-title">{reviewingAttempt ? 'Review biometric attempt' : role === 'SYSTEM_ADMIN' ? 'Biometric records' : 'Biometric identity'}</h1>{!reviewingAttempt && <p className="ga-page-copy">{role === 'SYSTEM_ADMIN' ? 'Review consent and existing face profiles, resolve duplicate exceptions, and inspect attempt history. Re-enrollment is available for an existing profile.' : 'Review consent and biometric records. Enrollment and live claim checks appear according to your role.'}</p>}</div>
+        <div><h1 className="ga-page-title">{reviewingAttempt ? 'Review biometric attempt' : pageTitle}</h1>{!reviewingAttempt && !verificationDenied && <p className="ga-page-copy">{verificationOnly ? 'Check a beneficiary’s live photo against their enrolled face profile for this distribution.' : 'Review consent, face profiles and verification history. Enrollment actions depend on your role.'}</p>}</div>
       </header>
 
-      {role === 'SYSTEM_ADMIN' && !reviewingAttempt && <BeneficiaryWorkflowNav currentPath="/biometrics" onNavigate={onNavigate} />}
+      {role === 'SYSTEM_ADMIN' && !verificationOnly && !reviewingAttempt && <BeneficiaryWorkflowNav currentPath="/biometrics" onNavigate={onNavigate} />}
 
-      {!reviewingAttempt && <div className="mt-6 border-b border-line" role="tablist" aria-label="Biometric work areas">
+      {!verificationOnly && !reviewingAttempt && <div className="mt-6 border-b border-line" role="tablist" aria-label="Biometric work areas">
         <div className="flex flex-wrap gap-1">
           {tabs.map(([id, label]) => <button key={id} type="button" role="tab" disabled={isSubmitting} aria-selected={view === id} onClick={() => { setView(id); setReviewAttemptId(''); setEnrollmentError(null) }} className={`min-h-12 border-b-2 px-4 text-sm font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-blue ${view === id ? 'border-brand-blue text-brand-blue' : 'border-transparent text-muted-copy hover:border-slate-300 hover:text-ink'}`}>{label}</button>)}
         </div>
       </div>}
 
-      {isLoading ? <WorkspaceSkeleton /> : workspaceError ? <section role="alert" className="ga-card mt-6 p-5"><h2 className="ga-section-heading">Biometric workspace could not be loaded</h2><p className="mt-2 text-sm leading-6 text-copy">{workspaceError}</p><button type="button" onClick={() => { setIsLoading(true); setWorkspaceReload((value) => value + 1) }} className="ga-btn-secondary mt-4">Retry workspace</button></section> : view === 'enrollment' ? (
-        <EnrollmentWorkspace mobileEvidence={selectedBeneficiary?.status === 'ACTIVE' && <MobileFaceReview key={beneficiaryId} beneficiaryId={beneficiaryId} token={session.accessToken} onSessionExpired={onSessionExpired} />} enrollmentError={enrollmentError?.beneficiaryId === beneficiaryId ? enrollmentError : null} onReturnVerification={canVerify && beneficiaryId && selectedDistribution?.status === 'OPEN' && selectedDistribution.verificationRequirement !== 'QR' ? () => switchVerificationWorkspace('verify') : undefined} beneficiaryQuery={beneficiaryQuery} onQuery={setBeneficiaryQuery} beneficiaryResult={currentBeneficiaries} onRetryBeneficiaries={() => setBeneficiaryReload((value) => value + 1)} profileError={profileError} onRetryProfile={() => { setEnrollmentError(null); setReloadProfile((value) => value + 1) }} beneficiaryId={beneficiaryId} onSelectBeneficiary={(person) => { setPickedBeneficiary(person); setBeneficiaryId(person.beneficiaryId); setConsents([]); setProfile(null); setProcessing(null); setEnrollmentError(null) }} selectedBeneficiary={selectedBeneficiary} consents={consents} profile={profile} processing={processing} activeConsent={activeConsent} canCapture={canCapture} canReenroll={canReenroll} isLoadingProfile={isLoadingProfile} isSubmitting={isSubmitting} onConsent={submitConsent} onEnrollment={submitEnrollment} onRevoke={(consentId) => setDialogAction({ type: 'revoke', consentId })} onDelete={() => setDialogAction({ type: 'delete' })} isAdmin={role === 'SYSTEM_ADMIN'} />
+      {verificationDenied ? <p role="alert" className="ga-card mt-6 p-5">Live face verification is assigned to DSWD Staff and Barangay Facilitators. Use QR verification for the QR check.</p> : isLoading ? <WorkspaceSkeleton /> : workspaceError ? <section role="alert" className="ga-card mt-6 p-5"><h2 className="ga-section-heading">Biometric workspace could not be loaded</h2><p className="mt-2 text-sm leading-6 text-copy">{workspaceError}</p><button type="button" onClick={() => { setIsLoading(true); setWorkspaceReload((value) => value + 1) }} className="ga-btn-secondary mt-4">Retry workspace</button></section> : view === 'enrollment' ? (
+        <EnrollmentWorkspace mobileEvidence={selectedBeneficiary?.status === 'ACTIVE' && <MobileFaceReview key={beneficiaryId} beneficiaryId={beneficiaryId} token={session.accessToken} onSessionExpired={onSessionExpired} />} enrollmentError={enrollmentError?.beneficiaryId === beneficiaryId ? enrollmentError : null} onReturnVerification={canVerify && beneficiaryId && selectedFaceDistribution ? () => onNavigate(faceClaimVerificationHref(distributionId, beneficiaryId)) : undefined} beneficiaryQuery={beneficiaryQuery} onQuery={setBeneficiaryQuery} beneficiaryResult={currentBeneficiaries} onRetryBeneficiaries={() => setBeneficiaryReload((value) => value + 1)} profileError={profileError} onRetryProfile={() => { setEnrollmentError(null); setReloadProfile((value) => value + 1) }} beneficiaryId={beneficiaryId} onSelectBeneficiary={(person) => { setPickedBeneficiary(person); setBeneficiaryId(person.beneficiaryId); setConsents([]); setProfile(null); setProcessing(null); setEnrollmentError(null) }} selectedBeneficiary={selectedBeneficiary} consents={consents} profile={profile} processing={processing} activeConsent={activeConsent} canCapture={canCapture} canReenroll={canReenroll} isLoadingProfile={isLoadingProfile} isSubmitting={isSubmitting} onConsent={submitConsent} onEnrollment={submitEnrollment} onRevoke={(consentId) => setDialogAction({ type: 'revoke', consentId })} onDelete={() => setDialogAction({ type: 'delete' })} isAdmin={role === 'SYSTEM_ADMIN'} />
       ) : view === 'verify' ? (
-        <VerificationWorkspace onManageEnrollment={() => switchVerificationWorkspace('enrollment')} loadingClaim={loadingClaim} claimError={claimError} onRetryClaim={() => setClaimReload((value) => value + 1)} retrySignature={retryingSignature} role={role} onNavigate={onNavigate} verificationError={verificationError} scheduleError={scheduleError} loadingSchedules={isLoadingSchedules} onRetrySchedules={() => setScheduleReload((value) => value + 1)} distributions={verificationDistributions} distributionId={distributionId} setDistributionId={(value) => { setDistributionId(value); setBeneficiaryId(''); setSchedules([]); setAttemptData(null); setAttemptPage(1); setIsLoadingAttempts(Boolean(value)); setVerificationResult(null); setVerificationError(null) }} beneficiaryId={beneficiaryId} setBeneficiaryId={(value) => { setBeneficiaryId(value); setVerificationResult(null); setSignatureRequest(null); setVerificationError(null) }} selectedDistribution={selectedDistribution} candidates={claimCandidates} isSubmitting={isSubmitting} result={verificationResult} onSubmit={submitVerification} onSignature={completeSignature} onReset={() => { setVerificationResult(null); setSignatureRequest(null); setVerificationError(null); setBeneficiaryId('') }} processing={verificationResult?.biometricVerification ?? processing} />
+        <VerificationWorkspace onManageEnrollment={() => onNavigate('/biometrics?' + new URLSearchParams({ distribution: distributionId, beneficiary: beneficiaryId }))} loadingClaim={loadingClaim} claimError={claimError} onRetryClaim={() => setClaimReload((value) => value + 1)} retrySignature={retryingSignature} role={role} onNavigate={onNavigate} verificationError={verificationError} scheduleError={scheduleError} loadingSchedules={isLoadingSchedules} onRetrySchedules={() => setScheduleReload((value) => value + 1)} distributions={verificationDistributions} distributionId={distributionId} setDistributionId={(value) => { setDistributionId(value); setBeneficiaryId(''); setSchedules([]); setVerificationResult(null); setSignatureRequest(null); setVerificationError(null) }} beneficiaryId={beneficiaryId} setBeneficiaryId={(value) => { setBeneficiaryId(value); setVerificationResult(null); setSignatureRequest(null); setVerificationError(null) }} selectedDistribution={selectedFaceDistribution} candidates={claimCandidates} isSubmitting={isSubmitting} result={verificationResult} onSubmit={submitVerification} onSignature={completeSignature} onReset={() => { setVerificationResult(null); setSignatureRequest(null); setVerificationError(null); setBeneficiaryId('') }} processing={verificationResult?.biometricVerification ?? processing} />
       ) : view === 'duplicates' ? (
         <BiometricDuplicateReview session={session} onSessionExpired={onSessionExpired} />
       ) : reviewAttemptId && role === 'SYSTEM_ADMIN' ? (
@@ -770,6 +769,7 @@ function VerificationWorkspace({ onManageEnrollment, loadingClaim, claimError, o
         <div className="p-5 sm:p-6">
           {verificationError && <div role="alert" className="mb-4 border-l-2 border-brand-amber bg-warning-soft p-4 text-sm leading-6"><p className="font-bold">{needsEnrollment ? 'Consent and an enrolled face profile are required' : retrySignature ? 'Signature confirmation unavailable' : 'Identity verification was not confirmed'}</p><p>{verificationError.message}</p>{verificationError.code === 'BIOMETRIC_SERVICE_UNAVAILABLE' && <p className="mt-2">Your photo is still here. Retry verification when the service is available; taking another photo will not fix a service outage.</p>}{needsEnrollment && <><p className="mt-2">This photo checks the current visit against a previously enrolled profile; it does not create that profile. {role === 'BARANGAY_FACILITATOR' ? 'Review consent, enroll the beneficiary, then return here for a new live photo.' : 'Ask the assigned Barangay Facilitator to review consent and enroll the beneficiary, then return here for a new live photo.'} Your selected event and beneficiary will stay selected. The claim remains pending and no handover is recorded.</p><button type="button" disabled={isSubmitting} onClick={onManageEnrollment} className="ga-btn-secondary mt-3"><Icon name="profile" className="size-4" />Review consent &amp; enrollment</button></>}</div>}
           {distributionId && !eventAvailable && <p role="status" className="mt-2 text-sm text-brand-amber">This event is unavailable for biometric verification. Select an open event that requires a face check.</p>}
+          {!distributionId && !distributions.length && <p role="status" className="mb-4 text-sm leading-6 text-muted-copy">No open distribution events in your scope use a live face check.</p>}
           {loadingClaim && <SkeletonRows label="Checking saved verification" className="mb-4" rows={2} />}
           {selectedDistribution?.manualVerificationBasis && ['BIOMETRIC', 'QR_OR_BIOMETRIC'].includes(selectedDistribution.verificationRequirement) && !result && <button type="button" disabled={isSubmitting || loadingClaim || Boolean(claimError)} onClick={() => onNavigate(`/manual-verification?distribution=${encodeURIComponent(distributionId)}&beneficiary=${encodeURIComponent(beneficiaryId)}`)} className="ga-btn-secondary mb-4">Use permitted manual identity review</button>}
           {claimError && <div role="alert" className="mb-4 border-l-2 border-brand-amber bg-warning-soft p-4 text-sm leading-6"><p className="font-bold">Saved verification could not be loaded</p><p>{claimError}</p><p className="mt-2">Check the saved record before repeating an identity check.</p><button type="button" onClick={onRetryClaim} className="ga-btn-secondary mt-3">Retry saved verification</button></div>}

@@ -282,7 +282,7 @@ function DashboardShellFrame({ breadcrumbs, children, currentPath, distributionI
                       {item.children.map((child) => {
                         const childActive = sectionPath === child.href || sectionPath?.startsWith(`${child.href}/`)
                         const href = navigationHref(child)
-                        return <li key={child.href}><a href={href} onClick={(event) => navigate(event, href)} aria-current={childActive ? 'page' : undefined} className="ga-sidebar-link ga-sidebar-child"><span>{child.label}</span></a></li>
+                        return <li key={child.href}><a href={href} onClick={(event) => navigate(event, href)} aria-current={childActive ? 'page' : undefined} className={`ga-sidebar-link ga-sidebar-child${child.icon ? ' gap-2 px-2' : ''}`}>{child.icon && <Icon name={child.icon} className="size-4 shrink-0" />}<span>{child.label}</span></a></li>
                       })}
                     </ul>
                   </div>

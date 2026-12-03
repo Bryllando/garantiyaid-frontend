@@ -26,6 +26,8 @@ try {
     ['BARANGAY_FACILITATOR', '/facilitator/queue', 'MANUAL', true],
     ['BARANGAY_FACILITATOR', '/facilitator/qr-verification', 'QR', true],
     ['DSWD_STAFF', '/dswd/verify-claims', 'QR', true],
+    ['BARANGAY_FACILITATOR', '/claim-verification/face', 'BIOMETRIC', true],
+    ['DSWD_STAFF', '/biometrics', 'BIOMETRIC', false],
     ['SYSTEM_ADMIN', '/admin/schedules', 'QR', false],
   ]
   for (const [role, path, method, manual] of cases) {
@@ -48,7 +50,7 @@ try {
         const open = method === 'MANUAL' ? [event, { ...event, distributionId: otherEventId, title: 'TEST ONLY — QR event', verificationRequirement: 'QR', manualVerificationBasis: null }] : [event]
         return respond({ distributions: new URL(req.url()).searchParams.get('status') === 'DRAFT' ? [] : open, pagination: { totalPages: 1 } })
       }
-      if (path.endsWith('/claims')) return respond({ claims: [], pagination: { page: 1, total: 0, totalPages: 0 } })
+      if (path.endsWith('/claims')) return respond({ claims: [], summary: { matchingClaimCount: 0 }, pagination: { page: 1, total: 0, totalPages: 0 } })
       if (path === `/distributions/${eventId}`) return respond({ distribution: event })
       if (path.endsWith('/slots')) return respond({ slots: [], summary: { matchingSlotCount: 0, matchingCapacity: 0, sessionCount: 0 } })
       if (path.endsWith('/schedules')) return respond({ distributionId: eventId, schedules, summary: { countsByStatus: { SCHEDULED: 1, CHECKED_IN: 0, MISSED: 0, CANCELLED: 0 }, schedulableAllocationCount: 0 }, pagination: { page: 1, total: 1, totalPages: 1 } })
@@ -57,7 +59,26 @@ try {
     const page = await context.newPage(); activePage = page
     page.on('pageerror', (err) => errors.push(err.message))
     page.on('console', (message) => { if (message.type() === 'error' && /ReferenceError|not defined/.test(message.text())) errors.push(message.text()) })
-    await page.goto(`${base}${path}?distribution=${eventId}`)
+    const faceMode = method === 'BIOMETRIC'
+    const query = `distribution=${eventId}${faceMode ? '&beneficiary=person' : ''}${path === '/biometrics' ? '&view=verify' : ''}`
+    await page.goto(`${base}${path}?${query}`)
+    if (faceMode) {
+      await expect(page).toHaveURL(`${base}/claim-verification/face?distribution=${eventId}&beneficiary=person`)
+      await expect(page.getByRole('heading', { name: 'Live face verification', exact: true })).toBeVisible()
+      await expect(page.getByLabel('Open distribution', { exact: true })).toHaveValue(eventId)
+      await expect(page.getByLabel('Scheduled beneficiary', { exact: true })).toHaveValue('person')
+      await expect(page.getByRole('tablist', { name: 'Biometric work areas' })).toHaveCount(0)
+      await expect(page.locator('#verification-face-capture')).toBeEnabled()
+      await expect(page.getByText('Saved verification could not be loaded', { exact: true })).toHaveCount(0)
+      const sidebar = page.locator('#staff-navigation')
+      await expect(sidebar.getByRole('button', { name: 'Claim verification', exact: true })).toHaveAttribute('aria-expanded', 'true')
+      await expect(sidebar.getByRole('link', { name: 'Live face verification', exact: true })).toHaveAttribute('aria-current', 'page')
+      await expect(sidebar.getByRole('link', { name: 'Manual identity review', exact: true })).toHaveAttribute('href', `/manual-verification?distribution=${eventId}`)
+      await page.screenshot({ path: resolve(output, `claim-verification-${role}.png`) })
+      await context.close()
+      activePage = null
+      continue
+    }
     await expect(page.getByRole('heading', { name: path.includes('queue') || path.includes('schedules') ? 'Beneficiary queue' : role === 'SYSTEM_ADMIN' ? 'Check a QR claim' : 'Review a beneficiary credential', exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Unable to display this page' })).toHaveCount(0)
     if (path.includes('queue') || path.includes('schedules')) {
@@ -79,7 +100,9 @@ try {
           await page.getByRole('button', { name: 'Open navigation', exact: true }).click()
           await expect(page.getByRole('dialog', { name: 'Staff navigation menu' })).toBeVisible()
           await expect(page.getByRole('dialog', { name: 'Staff navigation menu' }).getByText('Barangay workspace', { exact: true })).toBeVisible()
+          await page.getByRole('dialog').getByRole('button', { name: 'Claim verification', exact: true }).click()
           await expect(page.getByRole('dialog').getByRole('link', { name: 'QR verification', exact: true })).toHaveAttribute('href', `/facilitator/qr-verification?distribution=${eventId}`)
+          await expect(page.getByRole('dialog').getByRole('link', { name: 'Live face verification', exact: true })).toHaveAttribute('href', `/claim-verification/face?distribution=${eventId}`)
           await expect(page.getByRole('dialog').getByRole('link', { name: 'Manual identity review', exact: true })).toHaveAttribute('href', `/manual-verification?distribution=${eventId}`)
           await page.keyboard.press('Escape')
           await expect(page.getByRole('button', { name: 'Open navigation', exact: true })).toHaveAttribute('aria-expanded', 'false')
@@ -106,6 +129,11 @@ try {
         await picker.selectOption(otherEventId)
         await expect(page.getByRole('heading', { name: 'Review a beneficiary credential' })).toBeVisible()
       }
+    }
+    if (role === 'SYSTEM_ADMIN') {
+      await page.goto(`${base}/claim-verification/face?distribution=${eventId}&beneficiary=person`)
+      await expect(page.getByRole('alert')).toContainText('Live face verification is assigned to DSWD Staff and Barangay Facilitators')
+      await expect(page.getByLabel('Scheduled beneficiary', { exact: true })).toHaveCount(0)
     }
     await context.close(); activePage = null
   }

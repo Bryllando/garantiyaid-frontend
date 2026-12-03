@@ -1,3 +1,5 @@
+import { faceClaimVerificationHref } from './claimVerification.js'
+
 export const BIOMETRIC_FOLLOW_UP_KEY = 'garantiyaid.biometricFollowUps'
 export const followUpStatuses = { NEEDS_FOLLOW_UP: 'Needs follow-up', UNDER_REVIEW: 'Under review', RESOLVED: 'Resolved' }
 
@@ -50,6 +52,7 @@ export function biometricHistoryHref({ distributionId, result = '', page = 1 }) 
 }
 
 export function biometricActionHref(action, attempt, distributionId) {
+  if (action.area === 'verify') return faceClaimVerificationHref(distributionId, attempt.beneficiaryId)
   const query = new URLSearchParams({ distribution: distributionId })
   if (action.area === 'claim') {
     if (attempt.claimId) query.set('claim', attempt.claimId)

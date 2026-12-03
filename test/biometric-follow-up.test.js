@@ -10,7 +10,7 @@ test('a failed live attempt retries the same event and beneficiary without repla
   for (const result of ['NO_MATCH', 'LIVENESS_FAILED', 'PROCESSOR_ERROR']) {
     const action = followUpActions({ ...attempt, result }).find((item) => ['BARANGAY_RECAPTURE', 'SERVICE_RETRY'].includes(item.value))
     const url = new URL(biometricActionHref(action, attempt, 'event/1'), 'https://local.test')
-    assert.equal(url.searchParams.get('view'), 'verify')
+    assert.equal(url.pathname, '/claim-verification/face')
     assert.equal(url.searchParams.get('beneficiary'), 'person-1')
     assert.equal(url.searchParams.get('distribution'), 'event/1')
   }

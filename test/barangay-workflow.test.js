@@ -15,9 +15,8 @@ test('queue next steps preserve the event and beneficiary and follow required ch
   assert.match(queueNextAction(schedule, event, 'DSWD_STAFF').href, /^\/dswd\/verify-claims/)
   for (const requirement of ['BIOMETRIC', 'BIOMETRIC_AND_SIGNATURE']) {
     const face = new URL(queueNextAction(schedule, { ...event, verificationRequirement: requirement }, role).href, 'https://local.test')
-    assert.equal(face.pathname, '/biometrics')
+    assert.equal(face.pathname, '/claim-verification/face')
     assert.equal(face.searchParams.get('beneficiary'), schedule.beneficiaryId)
-    assert.equal(face.searchParams.get('view'), 'verify')
     assert.equal(queueNextAction(schedule, { ...event, verificationRequirement: requirement }, 'SYSTEM_ADMIN'), null)
     assert.equal(queueNextAction(schedule, { ...event, verificationRequirement: requirement }, 'DSWD_STAFF').href, face.pathname + face.search)
   }
