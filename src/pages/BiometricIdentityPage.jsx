@@ -1,5 +1,5 @@
 import BiometricBeneficiaryPicker from '../components/biometrics/BiometricBeneficiaryPicker.jsx'
-import MobileFaceReview from '../components/beneficiaries/MobileFaceReview.jsx'
+import PickupFaceOverview from '../components/biometrics/PickupFaceOverview.jsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import ClaimSignaturePad from '../components/claims/ClaimSignaturePad.jsx'
@@ -650,6 +650,25 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   const selectedBeneficiary = profileResult?.beneficiary?.beneficiaryId === beneficiaryId ? profileResult.beneficiary
     : pickedBeneficiary?.beneficiaryId === beneficiaryId ? pickedBeneficiary : beneficiaries.find((item) => item.beneficiaryId === beneficiaryId)
   const activeConsent = consents.find((consent) => consent.consentStatus === 'ACTIVE')
+  function refreshProfile() {
+    setEnrollmentError(null)
+    setReloadProfile(value => value + 1)
+  }
+  function selectBeneficiary(person) {
+    if (person.beneficiaryId === beneficiaryId) return
+    setPickedBeneficiary(person)
+    setBeneficiaryId(person.beneficiaryId)
+    setProfileResult(null)
+    setConsents([])
+    setProfile(null)
+    setProcessing(null)
+    setEnrollmentError(null)
+  }
+  const pickupOverview = selectedBeneficiary?.status === 'ACTIVE' && <PickupFaceOverview
+    key={beneficiaryId} beneficiaryId={beneficiaryId} token={session.accessToken} profile={profile}
+    profileError={profileError} isLoadingProfile={isLoadingProfile} revision={reloadProfile}
+    onRefresh={refreshProfile} onSessionExpired={onSessionExpired}
+  />
   const verificationDistributions = distributions.filter(faceVerificationAllowed)
   const claimCandidates = schedules.filter((schedule) => ['SCHEDULED', 'CHECKED_IN'].includes(schedule.status) && !['VERIFIED', 'CLAIMED', 'VOIDED', 'REJECTED'].includes(schedule.claim?.claimStatus))
   const tabs = [
@@ -675,7 +694,18 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
       </div>}
 
       {verificationDenied ? <p role="alert" className="ga-card mt-6 p-5">Live face verification is assigned to DSWD Staff and Barangay Facilitators. Use QR verification for the QR check.</p> : isLoading ? <WorkspaceSkeleton /> : workspaceError ? <section role="alert" className="ga-card mt-6 p-5"><h2 className="ga-section-heading">Biometric workspace could not be loaded</h2><p className="mt-2 text-sm leading-6 text-copy">{workspaceError}</p><button type="button" onClick={() => { setIsLoading(true); setWorkspaceReload((value) => value + 1) }} className="ga-btn-secondary mt-4">Retry workspace</button></section> : view === 'enrollment' ? (
-        <EnrollmentWorkspace mobileEvidence={selectedBeneficiary?.status === 'ACTIVE' && <MobileFaceReview key={beneficiaryId} beneficiaryId={beneficiaryId} token={session.accessToken} onSessionExpired={onSessionExpired} />} enrollmentError={enrollmentError?.beneficiaryId === beneficiaryId ? enrollmentError : null} onReturnVerification={canVerify && beneficiaryId && selectedFaceDistribution ? () => onNavigate(faceClaimVerificationHref(distributionId, beneficiaryId)) : undefined} beneficiaryQuery={beneficiaryQuery} onQuery={setBeneficiaryQuery} beneficiaryResult={currentBeneficiaries} onRetryBeneficiaries={() => setBeneficiaryReload((value) => value + 1)} profileError={profileError} onRetryProfile={() => { setEnrollmentError(null); setReloadProfile((value) => value + 1) }} beneficiaryId={beneficiaryId} onSelectBeneficiary={(person) => { setPickedBeneficiary(person); setBeneficiaryId(person.beneficiaryId); setConsents([]); setProfile(null); setProcessing(null); setEnrollmentError(null) }} selectedBeneficiary={selectedBeneficiary} consents={consents} profile={profile} processing={processing} activeConsent={activeConsent} canCapture={canCapture} canReenroll={canReenroll} isLoadingProfile={isLoadingProfile} isSubmitting={isSubmitting} onConsent={submitConsent} onEnrollment={submitEnrollment} onRevoke={(consentId) => setDialogAction({ type: 'revoke', consentId })} onDelete={() => setDialogAction({ type: 'delete' })} isAdmin={role === 'SYSTEM_ADMIN'} />
+        <EnrollmentWorkspace
+          pickupOverview={pickupOverview} enrollmentError={enrollmentError?.beneficiaryId === beneficiaryId ? enrollmentError : null}
+          onReturnVerification={canVerify && beneficiaryId && selectedFaceDistribution ? () => onNavigate(faceClaimVerificationHref(distributionId, beneficiaryId)) : undefined}
+          beneficiaryQuery={beneficiaryQuery} onQuery={setBeneficiaryQuery} beneficiaryResult={currentBeneficiaries}
+          onRetryBeneficiaries={() => setBeneficiaryReload(value => value + 1)} beneficiaryId={beneficiaryId}
+          onSelectBeneficiary={selectBeneficiary} selectedBeneficiary={selectedBeneficiary} profileError={profileError} onRetryProfile={refreshProfile}
+          consents={consents} profile={profile} processing={processing} activeConsent={activeConsent}
+          canCapture={canCapture} canReenroll={canReenroll} isLoadingProfile={isLoadingProfile} isSubmitting={isSubmitting}
+          onConsent={submitConsent} onEnrollment={submitEnrollment}
+          onRevoke={(consentId) => setDialogAction({ type: 'revoke', consentId })}
+          onDelete={() => setDialogAction({ type: 'delete' })} isAdmin={role === 'SYSTEM_ADMIN'}
+        />
       ) : view === 'verify' ? (
         <VerificationWorkspace onManageEnrollment={() => onNavigate('/biometrics?' + new URLSearchParams({ distribution: distributionId, beneficiary: beneficiaryId }))} loadingClaim={loadingClaim} claimError={claimError} onRetryClaim={() => setClaimReload((value) => value + 1)} retrySignature={retryingSignature} role={role} onNavigate={onNavigate} verificationError={verificationError} scheduleError={scheduleError} loadingSchedules={isLoadingSchedules} onRetrySchedules={() => setScheduleReload((value) => value + 1)} distributions={verificationDistributions} distributionId={distributionId} setDistributionId={(value) => { setDistributionId(value); setBeneficiaryId(''); setSchedules([]); setVerificationResult(null); setSignatureRequest(null); setVerificationError(null) }} beneficiaryId={beneficiaryId} setBeneficiaryId={(value) => { setBeneficiaryId(value); setVerificationResult(null); setSignatureRequest(null); setVerificationError(null) }} selectedDistribution={selectedFaceDistribution} candidates={claimCandidates} isSubmitting={isSubmitting} result={verificationResult} onSubmit={submitVerification} onSignature={completeSignature} onReset={() => { setVerificationResult(null); setSignatureRequest(null); setVerificationError(null); setBeneficiaryId('') }} processing={verificationResult?.biometricVerification ?? processing} />
       ) : view === 'duplicates' ? (
@@ -691,12 +721,13 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   )
 }
 
-function EnrollmentWorkspace({ mobileEvidence, enrollmentError, onReturnVerification, beneficiaryQuery, onQuery, beneficiaryResult, onRetryBeneficiaries, profileError, onRetryProfile, beneficiaryId, onSelectBeneficiary, selectedBeneficiary, consents, profile, processing, activeConsent, canCapture, canReenroll, isLoadingProfile, isSubmitting, onConsent, onEnrollment, onRevoke, onDelete, isAdmin }) {
+function EnrollmentWorkspace({ pickupOverview, enrollmentError, onReturnVerification, beneficiaryQuery, onQuery, beneficiaryResult, onRetryBeneficiaries, profileError, onRetryProfile, beneficiaryId, onSelectBeneficiary, selectedBeneficiary, consents, profile, processing, activeConsent, canCapture, canReenroll, isLoadingProfile, isSubmitting, onConsent, onEnrollment, onRevoke, onDelete, isAdmin }) {
   const [readyCapture, setReadyCapture] = useState(null)
   const enrollmentErrorRef = useRef(null)
   useEffect(() => { if (enrollmentError) enrollmentErrorRef.current?.focus() }, [enrollmentError])
   const duplicateHold = ['PENDING_DUPLICATE_REVIEW', 'DUPLICATE_BLOCKED'].includes(profile?.biometricStatus)
   const profileReady = !isLoadingProfile && !profileError && profile?.biometricStatus === 'ENROLLED' && Boolean(activeConsent)
+    && (processing?.simulatedProcessor || (profile.insightfaceModel === 'ArcFace' && profile.livenessPassed))
   return (
     <div className="mt-6 grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1.25fr)_minmax(22rem,0.75fr)] xl:grid-rows-[auto_1fr]">
       <div className="space-y-5 xl:col-start-1 xl:row-start-1">
@@ -709,10 +740,10 @@ function EnrollmentWorkspace({ mobileEvidence, enrollmentError, onReturnVerifica
           onQuery={onQuery} onRetry={onRetryBeneficiaries} disabled={isSubmitting}
           onSelect={person => { setReadyCapture(null); onSelectBeneficiary(person) }}
         />
+        {pickupOverview}
       </div>
 
       <aside className="space-y-5 xl:col-start-2 xl:row-span-2 xl:row-start-1">
-        {mobileEvidence}
         {!profileError && !isLoadingProfile && <StepList heading={isAdmin ? "Profile checklist" : "Enrollment progress"} steps={[
           { label: 'Beneficiary selected', complete: Boolean(selectedBeneficiary) },
           { label: 'Active consent', complete: Boolean(activeConsent) },
@@ -734,9 +765,9 @@ function EnrollmentWorkspace({ mobileEvidence, enrollmentError, onReturnVerifica
           </section>
 
           <section className="ga-card p-5 sm:p-6" aria-labelledby="capture-heading">
-            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 id="capture-heading" className="ga-section-heading">Pickup face profile</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-copy">Use a current, well-lit, front-facing capture with one person visible and no face obstruction.</p></div><StatusBadge value={profile?.biometricStatus ?? 'NOT_ENROLLED'} /></div>
+            <h2 id="capture-heading" className="ga-section-heading">Staff face capture</h2>
             {!(canCapture || (canReenroll && profile?.biometricId)) ? <p className="mt-5 rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Enrollment is assigned to facilitators.</strong> You can review the status and consent; administrators may re-enroll an existing profile.</p> : duplicateHold ? <div className={`mt-5 rounded-xl border p-5 ${profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'border-red-200 bg-danger-soft' : 'border-amber-200 bg-warning-soft'}`}><p className={`font-extrabold ${profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'text-brand-red' : 'text-brand-amber'}`}>{profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'Duplicate profile confirmed' : 'Authorized review pending'}</p><p className="mt-2 text-sm leading-6 text-copy">{profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'This template cannot be used for claims. A System Administrator must resolve the beneficiary record before any new enrollment.' : 'The similarity scan found another active profile above the configured threshold. Claim verification and replacement are paused while authorized staff review the records.'}</p><p className="mt-3 text-xs font-semibold text-muted-copy">For privacy, facilitators are not shown the matching person or barangay.</p>{isAdmin && <button type="button" onClick={onDelete} disabled={isSubmitting} className="ga-btn-secondary mt-4 border-red-200 text-brand-red hover:bg-danger-soft">Delete held template</button>}</div> : !activeConsent ? <p className="mt-5 rounded-lg border border-amber-200 bg-warning-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Enrollment locked:</strong> record active consent above before capturing biometric data.</p> : <form onSubmit={onEnrollment} className="mt-5">{enrollmentError && <div ref={enrollmentErrorRef} tabIndex={-1} role="alert" className="mb-4 rounded-lg border border-amber-200 bg-warning-soft p-4 text-sm leading-6 focus-visible:outline-2 focus-visible:outline-brand-blue"><p className="font-bold text-ink">Face profile was not confirmed</p><p className="mt-1">{enrollmentError.message}</p>{enrollmentError.code === 'BIOMETRIC_SERVICE_UNAVAILABLE' && <p className="mt-2">Your captured photo is still on this screen. Once the service is ready, use Retry saving face profile below. Taking another photo will not fix a service outage.</p>}</div>}<CaptureField key={beneficiaryId} id="enrollment-face-capture" purpose="enrollment" captureKey={beneficiaryId} onCaptureChange={setReadyCapture} disabled={isSubmitting} help="Take one clear reference photo, review it, then save the face profile below." />{isSubmitting && <p role="status" className="mt-3 text-sm leading-6 text-copy">The face service is checking this photo. Keep this page open; no new capture is needed while it processes.</p>}<div className="mt-5 flex flex-col gap-3 sm:flex-row"><button type="submit" disabled={isSubmitting || readyCapture !== beneficiaryId} className="ga-btn-primary flex-1">{isSubmitting ? <LoadingLabel>Saving face profile...</LoadingLabel> : enrollmentError?.code === 'BIOMETRIC_SERVICE_UNAVAILABLE' ? 'Retry saving face profile' : profile?.biometricId ? 'Replace face profile' : 'Save face profile'}</button>{isAdmin && profile?.biometricId && <button type="button" onClick={onDelete} disabled={isSubmitting} className="ga-btn-secondary border-red-200 text-brand-red hover:bg-danger-soft">Delete template</button>}</div></form>}
-            {profile?.biometricId && <dl className="mt-5 grid gap-4 border-t border-line pt-5 text-sm sm:grid-cols-3"><Info label="Enrolled" value={displayDate(profile.createdAt)} /><Info label="Successful checks" value={profile.verificationCount ?? 0} /><Info label="Last verified" value={displayDate(profile.lastVerifiedAt)} /></dl>}
+            {profile?.biometricId && <dl className="mt-5 border-t border-line pt-5 text-sm"><Info label="Successful checks" value={profile.verificationCount ?? 0} /></dl>}
           </section>
         </>}
       </div>
