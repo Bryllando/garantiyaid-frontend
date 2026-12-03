@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
 import BeneficiaryWorkflowNav from '../components/beneficiaries/BeneficiaryWorkflowNav.jsx'
 import BeneficiaryDocumentPreview from '../components/beneficiaries/BeneficiaryDocumentPreview.jsx'
+import DocumentReviewNote from '../components/beneficiaries/DocumentReviewNote.jsx'
 import { ConfirmationDialog } from '../components/ui/confirmation-dialog.jsx'
 import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
@@ -503,7 +504,7 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
                       </div>}
                     </div>
                   </div>
-                  {item.reviewNotes && <p className="mt-3 border-l-2 border-brand-red bg-danger-soft px-3 py-2 text-sm leading-6 text-brand-red [overflow-wrap:anywhere]">{item.reviewNotes}</p>}
+                  <DocumentReviewNote document={item} />
                 </li>
               })}</ul>}
             </section>
