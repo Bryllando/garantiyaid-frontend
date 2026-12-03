@@ -48,7 +48,7 @@ function ProfileDetail({ label, value }) {
 }
 
 export default function PickupFaceOverview({
-  beneficiaryId, token, profile, profileError, isLoadingProfile, revision, canOpenStaffCapture, onRefresh, onSessionExpired,
+  beneficiaryId, token, profile, profileError, isLoadingProfile, isSubmitting, revision, canOpenStaffCapture, hasActiveConsent, onRefresh, onSessionExpired,
 }) {
   const [read, setRead] = useState(null)
   const [reminder, setReminder] = useState({ sending: false })
@@ -86,10 +86,11 @@ export default function PickupFaceOverview({
   const status = faceStatuses[displayStatus] ?? faceStatuses.NOT_ENROLLED
   const recordPath = '/beneficiaries?beneficiary=' + encodeURIComponent(beneficiaryId)
   const duplicateHold = ['PENDING_DUPLICATE_REVIEW', 'DUPLICATE_BLOCKED'].includes(displayStatus)
-  const officeRequired = !duplicateHold && (account?.setupReason === 'STAFF_ENROLLMENT_REQUIRED' || account?.attemptsLocked)
+  const officeRequired = !duplicateHold && displayStatus !== 'ENROLLED' && account?.setupReason === 'STAFF_ENROLLMENT_REQUIRED'
   const mobileAttempt = account?.lastMobileAttempt
   const pickup = account?.pickupProfile
   const captureAvailable = canOpenStaffCapture && !isLoadingProfile && !profileError && !duplicateHold
+  const staffEnrolled = displayStatus === 'ENROLLED' && (pickup?.source ?? (profile?.selfEnrolled ? 'MOBILE' : 'STAFF')) === 'STAFF'
 
   return <section className="ga-card p-5 sm:p-6" aria-labelledby="pickup-face-heading">
     <header className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
@@ -100,7 +101,7 @@ export default function PickupFaceOverview({
         <h2 id="pickup-face-heading" className="ga-section-heading">Pickup face profile</h2>
       </div>
       <button type="button" className="ga-btn-secondary max-w-full text-left whitespace-normal" onClick={onRefresh}
-        disabled={isLoadingProfile || isLoadingAccount || reminder.sending}>Refresh status</button>
+        disabled={isLoadingProfile || isLoadingAccount || isSubmitting || reminder.sending}>Refresh status</button>
     </header>
 
     <div className="mt-4" aria-live="polite">
@@ -116,6 +117,26 @@ export default function PickupFaceOverview({
           </>}
     </div>
 
+    {!isLoadingProfile && !profileError && officeRequired && <section className="mt-4 rounded-lg border border-amber-200 bg-warning-soft p-4" aria-label="Office enrollment required">
+      <p className="font-semibold text-ink">Office enrollment required</p>
+      <p className="mt-1 text-sm leading-6 text-copy">{account.attemptsLocked
+        ? 'Mobile face setup is paused. The assigned Barangay Facilitator can finish enrollment with a live photo.'
+        : 'The assigned Barangay Facilitator can register the beneficiary in person with a live photo.'}</p>
+      {captureAvailable && <a href={hasActiveConsent ? '#capture-heading' : '#consent-heading'} className="ga-btn-primary mt-3 max-w-full whitespace-normal">
+        {hasActiveConsent ? 'Register face at the office' : 'Record consent to continue'}
+        <Icon name="arrowRight" className="size-4 shrink-0" />
+      </a>}
+    </section>}
+    {!isLoadingProfile && !profileError && staffEnrolled && account?.mobileLinked && <p className="mt-4 flex items-start gap-2 rounded-lg border border-emerald-200 bg-success-soft p-3 text-sm leading-6 text-copy">
+      <Icon name="check" className="mt-1 size-4 shrink-0 text-brand-green" />
+      <span>Office enrollment saved. The beneficiary can refresh <strong>Face setup for pickup</strong> on their phone to see <strong>Face setup complete</strong>.</span>
+    </p>}
+    {!officeRequired && captureAvailable && <a href={hasActiveConsent ? '#capture-heading' : '#consent-heading'}
+      className={displayStatus === 'ENROLLED' ? 'ga-btn-secondary mt-4 w-fit max-w-full whitespace-normal' : 'ga-btn-primary mt-4 w-fit max-w-full whitespace-normal'}>
+      {!hasActiveConsent ? 'Record consent to continue' : displayStatus === 'ENROLLED' ? 'Open re-enrollment' : 'Open staff face capture'}
+      <Icon name="arrowRight" className="size-4 shrink-0" />
+    </a>}
+
     {account?.mobileLinked && typeof account.failedAttempts24h === 'number' && <section aria-labelledby="pickup-attempt-heading" className="mt-5 border-t border-line pt-4">
       <h3 id="pickup-attempt-heading" className="text-sm font-bold text-ink">Last mobile attempt</h3>
       {!mobileAttempt && <p className="mt-2 text-sm text-copy">No mobile face setup attempts recorded.</p>}
@@ -129,25 +150,12 @@ export default function PickupFaceOverview({
       </dl>
     </section>}
 
-    {officeRequired && <section className="mt-5 rounded-lg border border-amber-200 bg-warning-soft p-4" aria-label="Office enrollment required">
-      <p className="text-sm font-bold text-ink">Office enrollment required</p>
-      <p className="mt-1 text-sm leading-6 text-copy">{account.attemptsLocked
-        ? 'Mobile face setup is paused until staff register a live face at the office.'
-        : 'A live face capture at the barangay office is needed to complete setup.'}</p>
-      {captureAvailable ? <a href="#capture-heading" className="ga-btn-primary mt-3 max-w-full whitespace-normal text-left">Register face at the office</a>
-        : <p className="mt-2 text-sm text-copy">An authorized Barangay Facilitator can register the face in person.</p>}
-    </section>}
-
-    {!officeRequired && !isLoadingProfile && !profileError && account?.canRequestSetup && <button type="button" className="ga-btn-primary mt-4 max-w-full whitespace-normal text-left"
-      disabled={reminder.sending || Boolean(reminder.message)} onClick={sendReminder}>
+    {!officeRequired && !isLoadingProfile && !profileError && account?.canRequestSetup && <button type="button" className="ga-btn-secondary mt-4 max-w-full whitespace-normal text-left"
+      disabled={isSubmitting || reminder.sending || Boolean(reminder.message)} onClick={sendReminder}>
       {reminder.sending ? <LoadingLabel>Sending reminder…</LoadingLabel> : 'Notify beneficiary to complete face setup'}
     </button>}
     {reminder.message && <p role="status" className="mt-2 text-sm text-copy">{reminder.message}</p>}
     {reminder.error && <p role="alert" className="mt-2 text-sm text-brand-red">{reminder.error}</p>}
-    {!officeRequired && captureAvailable && <a href="#capture-heading"
-      className="ga-admin-link mt-2 flex min-h-11 w-fit max-w-full items-center gap-2">
-      Open staff face capture<Icon name="arrowRight" className="size-4 shrink-0" />
-    </a>}
 
     <section className="mt-5 border-t border-line pt-4" aria-labelledby="pickup-account-heading">
       <h3 id="pickup-account-heading" className="text-sm font-bold text-ink">Account identity</h3>

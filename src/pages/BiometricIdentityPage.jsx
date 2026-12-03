@@ -263,7 +263,7 @@ function CaptureField({ id, help, purpose = 'verification', disabled = false, ca
       <legend className="ga-label mb-3">{enrollment ? 'Live camera photo for enrollment' : 'New photo for this claim'}</legend>
       <CameraDeviceSelect id={`${id}-device`} devices={cameras.devices} deviceId={cameras.deviceId} activeLabel={activeLabel} onChange={(value) => { resetCapture(); cameras.setDeviceId(value) }} disabled={disabled} />
       <div className="mt-3 overflow-hidden rounded-lg border border-line">
-        <div className="relative aspect-[4/3] max-h-[55dvh] min-h-48 w-full overflow-hidden bg-slate-950">
+        <div className={`relative min-h-48 w-full overflow-hidden bg-slate-950 ${enrollment && ['idle', 'starting', 'error'].includes(captureState) ? 'h-48' : 'aspect-[4/3] max-h-[55dvh]'}`}>
           <video ref={videoRef} autoPlay muted playsInline aria-label="Live face camera preview" onCanPlay={cameraCanPlay} onPlaying={cameraCanPlay} className={`h-full w-full scale-x-[-1] object-contain ${['live', 'capturing'].includes(captureState) ? 'block' : 'hidden'}`} />
           {captureState === 'captured' && previewUrl && <img src={previewUrl} alt={captureSource === 'upload' ? 'Uploaded beneficiary photo preview' : 'Captured beneficiary face preview'} className="absolute inset-0 h-full w-full object-contain" />}
           {['idle', 'starting', 'error'].includes(captureState) && <div className="absolute inset-0 grid place-items-center px-6 text-center text-white"><div><Icon name="camera" className="mx-auto size-8 text-slate-300" /><p className="mt-3 font-semibold">{captureState === 'starting' ? 'Starting camera…' : captureState === 'error' ? 'Camera unavailable' : 'Camera off'}</p><p className="mt-2 max-w-md text-sm leading-6 text-slate-300">{captureState === 'starting' ? 'Allow camera access if your browser asks.' : captureState === 'error' ? 'Check the message below, then retry.' : 'Start the camera for a clear, well-lit photo of one beneficiary.'}</p></div></div>}
@@ -671,8 +671,8 @@ function BiometricIdentityPage({ session, onLogout, onNavigate, onSessionExpired
   }
   const pickupOverview = selectedBeneficiary?.status === 'ACTIVE' && <PickupFaceOverview
     key={beneficiaryId} beneficiaryId={beneficiaryId} token={session.accessToken} profile={profile}
-    profileError={profileError} isLoadingProfile={isLoadingProfile} revision={reloadProfile}
-    canOpenStaffCapture={canCapture || (canReenroll && Boolean(profile?.biometricId))}
+    profileError={profileError} isLoadingProfile={isLoadingProfile} isSubmitting={isSubmitting} revision={reloadProfile}
+    canOpenStaffCapture={canCapture || (canReenroll && Boolean(profile?.biometricId))} hasActiveConsent={Boolean(activeConsent)}
     onRefresh={refreshProfile} onSessionExpired={onSessionExpired}
   />
   const verificationDistributions = distributions.filter(faceVerificationAllowed)
@@ -757,19 +757,30 @@ function StaffEnrollmentForm({ enrollmentError, hasProfile, isAdmin, isSubmittin
       <p className="mt-1">{enrollmentError.message}</p>
       {enrollmentError.code === 'BIOMETRIC_SERVICE_UNAVAILABLE' && <p className="mt-2">The live photo is kept on this screen for retry when the face service is available.</p>}
     </div>}
-    <div className="grid items-start gap-4 lg:grid-cols-2">
+    <div className="grid items-start gap-4 lg:[&:has(>details[open])]:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <CaptureField id="enrollment-face-capture" purpose="enrollment" onCameraFile={onCameraFile}
-        disabled={isSubmitting} help="Take a clear photo of the beneficiary for the server’s liveness check." />
-      <EnrollmentReferencePhoto key={referenceFieldKey} photo={reference} onChange={changeReference} disabled={isSubmitting} />
+        disabled={isSubmitting} help="Center one face in good lighting. Saving runs the liveness and duplicate checks." />
+      <details key={referenceFieldKey} className="ga-disclosure group min-w-0">
+        <summary>
+          <span className="flex items-center gap-2"><Icon name="camera" className="size-4 shrink-0 text-brand-blue" />Reference photo (optional)</span>
+          <Icon name="chevronDown" className="size-4 shrink-0 text-muted-copy transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="border-t border-line bg-slate-50 p-4">
+          <EnrollmentReferencePhoto photo={reference} onChange={changeReference} disabled={isSubmitting} />
+        </div>
+      </details>
     </div>
     {reference?.status === 'ready' && liveFile && <label className="mt-4 flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-line p-3 text-sm text-ink">
       <input type="checkbox" checked={matchConfirmed} onChange={event => setMatchConfirmed(event.target.checked)}
         disabled={isSubmitting} className="mt-0.5 size-4 shrink-0 accent-brand-blue" />
       <span>I compared the photos and confirmed they show the same beneficiary.</span>
     </label>}
-    {isSubmitting && <p role="status" className="mt-3 text-sm leading-6 text-copy">The face service is checking the live photo.</p>}
-    <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-      <button type="submit" disabled={isSubmitting || !ready} className="ga-btn-primary flex-1">
+    <div className="mt-5 flex flex-col gap-3 border-t border-line pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end">
+      <p role="status" className="text-sm leading-6 text-copy empty:hidden sm:mr-auto">
+        {isSubmitting ? 'Checking the live photo…' : !liveFile ? 'Take a live photo to enable saving.'
+          : reference && !ready ? 'Review the reference or remove it to continue.' : ''}
+      </p>
+      <button type="submit" disabled={isSubmitting || !ready} className="ga-btn-primary">
         {isSubmitting ? <LoadingLabel>Saving face profile...</LoadingLabel>
           : enrollmentError?.code === 'BIOMETRIC_SERVICE_UNAVAILABLE' ? 'Retry saving face profile'
             : hasProfile ? 'Replace face profile' : 'Save face profile'}
@@ -811,7 +822,7 @@ function EnrollmentWorkspace({ pickupOverview, enrollmentError, onReturnVerifica
       <div className="space-y-5 xl:col-start-1 xl:row-start-2">
         {!beneficiaryId ? null : isLoadingProfile ? <div className="ga-card p-6" role="status" aria-label="Loading beneficiary biometric status"><Skeleton className="h-8 w-56" /><Skeleton className="mt-5 h-40 w-full" /><Skeleton className="mt-5 h-56 w-full" /></div> : profileError ? <section role="alert" className="ga-card border-l-2 border-brand-amber p-5"><h2 className="ga-section-heading">Unable to load profile</h2><p className="mt-2 text-sm leading-6">{profileError}</p><p className="mt-2 text-sm leading-6">Consent and enrollment changes are unavailable until the saved record is loaded.</p><button type="button" onClick={onRetryProfile} className="ga-btn-secondary mt-4">Retry profile</button></section> : <>
           <section className="ga-card p-5 sm:p-6" aria-labelledby="consent-heading">
-            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 id="consent-heading" className="ga-section-heading">Informed consent</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-copy">Explain the purpose, retention period, voluntary choice, and revocation process before recording the beneficiary's decision.</p></div>{activeConsent ? <StatusBadge value="ACTIVE" /> : <StatusBadge value={consents[0]?.consentStatus ?? 'NOT_RECORDED'} />}</div>
+            <div className="flex flex-wrap items-start justify-between gap-4"><div><h2 id="consent-heading" className="ga-section-heading scroll-mt-28">Informed consent</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-muted-copy">Explain the purpose, retention period, voluntary choice, and revocation process before recording the beneficiary's decision.</p></div>{activeConsent ? <StatusBadge value="ACTIVE" /> : <StatusBadge value={consents[0]?.consentStatus ?? 'NOT_RECORDED'} />}</div>
             {activeConsent && <div className="mt-5 flex flex-col gap-4 rounded-lg border border-emerald-200 bg-success-soft p-4 sm:flex-row sm:items-center sm:justify-between"><div><p className="font-bold text-ink">Active consent</p><p className="mt-1 text-sm text-copy">Retained until {displayDate(activeConsent.retentionUntil)}</p></div><button type="button" onClick={() => onRevoke(activeConsent.consentId)} className="ga-btn-secondary shrink-0 border-red-200 text-brand-red hover:bg-danger-soft">Revoke consent</button></div>}
             <details open={!activeConsent} className="mt-5"><summary className="min-h-11 cursor-pointer py-3 text-sm font-semibold text-brand-blue">{activeConsent ? 'Change consent decision' : 'Record beneficiary decision'}</summary><form onSubmit={onConsent} className="rounded-lg border border-line bg-slate-50 p-4 sm:p-5">
               <fieldset className="min-w-0"><legend className="ga-label">Beneficiary decision</legend><div className="mt-3 grid gap-3 sm:grid-cols-2"><label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-4 hover:border-brand-blue"><input type="radio" name="consentDecision" value="GRANTED" required className="size-4 accent-brand-blue" /><span><strong className="block text-sm text-ink">Consent granted</strong><span className="text-xs text-muted-copy">Enrollment may proceed.</span></span></label><label className="flex min-h-14 cursor-pointer items-center gap-3 rounded-lg border border-line bg-white px-4 hover:border-brand-blue"><input type="radio" name="consentDecision" value="DECLINED" required className="size-4 accent-brand-blue" /><span><strong className="block text-sm text-ink">Consent declined</strong><span className="text-xs text-muted-copy">Enrollment stays blocked.</span></span></label></div></fieldset>
@@ -822,6 +833,9 @@ function EnrollmentWorkspace({ pickupOverview, enrollmentError, onReturnVerifica
 
           <section className="ga-card p-5 sm:p-6" aria-labelledby="capture-heading">
             <h2 id="capture-heading" className="ga-section-heading scroll-mt-28">Staff face capture</h2>
+            {selectedBeneficiary?.status === 'ACTIVE' && (canCapture || (canReenroll && profile?.biometricId)) && activeConsent && !duplicateHold && <p className="mt-2 text-sm leading-6 text-copy">
+              Confirm the beneficiary in front of the camera is <strong className="text-ink">{[selectedBeneficiary.firstName, selectedBeneficiary.middleName, selectedBeneficiary.lastName, selectedBeneficiary.suffix].filter(Boolean).join(' ')}</strong> before taking the photo.
+            </p>}
             {!(canCapture || (canReenroll && profile?.biometricId)) ? <p className="mt-5 rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Enrollment is assigned to facilitators.</strong> You can review the status and consent; administrators may re-enroll an existing profile.</p> : duplicateHold ? <div className={`mt-5 rounded-xl border p-5 ${profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'border-red-200 bg-danger-soft' : 'border-amber-200 bg-warning-soft'}`}><p className={`font-extrabold ${profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'text-brand-red' : 'text-brand-amber'}`}>{profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'Duplicate profile confirmed' : 'Authorized review pending'}</p><p className="mt-2 text-sm leading-6 text-copy">{profile.biometricStatus === 'DUPLICATE_BLOCKED' ? 'This template cannot be used for claims. A System Administrator must resolve the beneficiary record before any new enrollment.' : 'The similarity scan found another active profile above the configured threshold. Claim verification and replacement are paused while authorized staff review the records.'}</p><p className="mt-3 text-xs font-semibold text-muted-copy">For privacy, facilitators are not shown the matching person or barangay.</p>{isAdmin && <button type="button" onClick={onDelete} disabled={isSubmitting} className="ga-btn-secondary mt-4 border-red-200 text-brand-red hover:bg-danger-soft">Delete held template</button>}</div> : !activeConsent ? <p className="mt-5 rounded-lg border border-amber-200 bg-warning-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Enrollment locked:</strong> record active consent above before capturing biometric data.</p> : <StaffEnrollmentForm
               key={beneficiaryId + ':' + activeConsent.consentId}
               enrollmentError={enrollmentError} hasProfile={Boolean(profile?.biometricId)} isAdmin={isAdmin}

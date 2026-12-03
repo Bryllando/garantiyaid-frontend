@@ -43,8 +43,8 @@ export default function EnrollmentReferencePhoto({ photo, onChange, disabled }) 
     }
   }
 
-  return <fieldset disabled={disabled} className="min-w-0 rounded-lg border border-line bg-slate-50 p-4">
-    <legend className="ga-label px-1">Optional reference photo</legend>
+  return <fieldset disabled={disabled} className="min-w-0">
+    <legend className="sr-only">Reference photo controls</legend>
     <p className="text-sm leading-6 text-copy">Compare a JPG or PNG up to 5 MB with the live camera photo.</p>
     <div className="mt-3 flex flex-wrap gap-2">
       <button type="button" className="ga-btn-secondary" aria-expanded={showPaste} aria-controls="enrollment-reference-paste"
