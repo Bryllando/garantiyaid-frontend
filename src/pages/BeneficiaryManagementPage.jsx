@@ -1,5 +1,6 @@
 import { enrollmentLocation, readEnrollmentLocation } from '../utils/enrollmentLocation.js'
 import { philippineDate } from '../utils/philippineDate.js'
+import { displayMobileContact, localMobileDigits } from '../utils/philippineMobile.js'
 import { registrationProgramSummary } from '../utils/programApplication.js'
 import { profileChangeFields, profileChangesLocation } from '../utils/profileChanges.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -75,10 +76,14 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
   const bodyRef = useRef(null)
   const initialRecord = beneficiary ?? mobileRequest
   const inPerson = mobileRequest?.verificationMethod === 'IN_PERSON'
+  const verifiedMobile = mobileRequest?.contact?.mobileVerified ? mobileRequest.contact.mobileNumber : null
+  const verifiedEmail = mobileRequest?.contact?.emailVerified ? mobileRequest.contact.email : null
   const [form, setForm] = useState(() => initialRecord ? {
     firstName: initialRecord.firstName ?? '', middleName: initialRecord.middleName ?? '', lastName: initialRecord.lastName ?? '',
     birthDate: initialRecord.birthDate?.slice(0, 10) ?? '', sex: initialRecord.sex ?? '', address: initialRecord.address ?? '',
-    sitioPurok: initialRecord.sitioPurok ?? '', barangayId: initialRecord.barangayId ?? '', contactNumber: initialRecord.contactNumber ?? '', email: initialRecord.email ?? '',
+    sitioPurok: initialRecord.sitioPurok ?? '', barangayId: initialRecord.barangayId ?? '',
+    contactNumber: mobileRequest ? verifiedMobile ?? '' : initialRecord.contactNumber ?? '',
+    email: mobileRequest ? verifiedEmail ?? '' : initialRecord.email ?? '',
     philsysNumber: initialRecord.philsysNumber ?? '', status: beneficiary?.status ?? 'ACTIVE',
   } : emptyBeneficiaryForm)
   const [evidence, setEvidence] = useState('')
@@ -86,6 +91,9 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
   const [isSaving, setIsSaving] = useState(false)
   const [reviewing, setReviewing] = useState(false)
   const [formError, setFormError] = useState('')
+  const effectiveMobile = form.contactNumber || verifiedMobile
+  const usesVerifiedMobile = Boolean(verifiedMobile && localMobileDigits(effectiveMobile) === localMobileDigits(verifiedMobile))
+  const usesVerifiedEmail = Boolean(verifiedEmail && form.email.trim().toLowerCase() === verifiedEmail.toLowerCase())
   const selectedBarangay = barangays.find(item => item.barangayId === form.barangayId)
   const lockedBarangay = isFacilitator ? assignedBarangay : mobileRequest ? selectedBarangay ?? { barangayId: mobileRequest.barangayId, barangayName: 'Barangay from mobile request' } : null
 
@@ -147,7 +155,12 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
           {reviewing ? <section aria-labelledby="beneficiary-review-heading"><h3 id="beneficiary-review-heading" tabIndex={-1} className="text-lg font-bold text-ink outline-none">Details to save</h3>{[
             ['Personal details', 'profile', [['Name', fullName(form)], ['Birth date', displayDate(form.birthDate)], ['Sex', humanize(form.sex)], ['PhilSys number', form.philsysNumber || 'Not provided']]],
             ['Address', 'location', [['City', (lockedBarangay ?? selectedBarangay)?.city || 'Not recorded'], ['Barangay', (lockedBarangay ?? selectedBarangay)?.barangayName || 'Not selected'], ['Sitio / Purok', form.sitioPurok || 'Not provided'], ['Complete address', form.address]]],
-            ['Contact details', 'mobile', [['Mobile number', form.contactNumber || 'Not provided'], ['Email address', form.email || 'Not provided']]],
+            ['Contact details', 'mobile', [
+              ['Mobile number', displayMobileContact(effectiveMobile) || 'Not provided'],
+              ...(mobileRequest && effectiveMobile ? [['Mobile number source', usesVerifiedMobile ? 'Verified in the mobile app' : 'Entered by staff']] : []),
+              ['Email address', form.email || 'Not provided'],
+              ...(mobileRequest && form.email ? [['Email source', usesVerifiedEmail ? 'Verified in the mobile app' : 'Entered by staff']] : []),
+            ]],
             ...(beneficiary && !isFacilitator ? [['Record status', 'security', [['Status', humanize(form.status)]]]] : []),
           ].map(([title, icon, rows]) => <section key={title} className="mt-5 border-t border-line pt-4"><h4 className="flex items-center gap-2 text-sm font-semibold text-ink"><Icon name={icon} className="size-4 text-brand-blue" />{title}</h4><dl className="mt-2 divide-y divide-line text-sm">{rows.map(([label, value]) => <div key={label} className="grid min-w-0 gap-1 py-2.5 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4"><dt className="text-muted-copy">{label}</dt><dd className="[overflow-wrap:anywhere] font-semibold leading-6 text-ink">{value}</dd></div>)}</dl></section>)}<p className="mt-5 border-l-2 border-brand-blue bg-info-soft px-4 py-3 text-sm leading-6 text-copy">{intake ? 'Saving links the mobile account and attaches the submitted documents. Program enrollment is reviewed separately.' : 'This saves the beneficiary record. Supporting documents and program enrollment are handled next.'}</p></section> : <fieldset disabled={isSaving} className="min-w-0 space-y-5">
             <p className="text-xs leading-5 text-muted-copy">Fields marked <span aria-hidden="true" className="text-brand-red">*</span><span className="sr-only">with an asterisk</span> are required. Leave optional fields blank if unavailable.</p>
@@ -164,8 +177,19 @@ function BeneficiaryFormDialog({ assignedBarangay, barangays, beneficiary, isFac
               <div className="sm:col-span-2"><label htmlFor="beneficiary-address" className="ga-label">Complete address</label><textarea id="beneficiary-address" required rows="3" maxLength="2000" placeholder="House or lot number, street, barangay, and city / municipality" value={form.address} onChange={event => change('address', event.target.value)} className="ga-input mt-2 min-h-24 resize-y py-3" /></div>
             </div></fieldset>
             <fieldset className="min-w-0 border-t border-line pt-5"><legend className="float-left mb-4 flex w-full items-center gap-2 text-base font-bold text-ink"><Icon name="mobile" className="size-5 text-brand-blue" />Contact details</legend><div className="clear-both grid gap-x-4 gap-y-5 sm:grid-cols-2">
-              <PhilippineMobileField id="beneficiary-contact" label="Mobile number" icon="mobile" value={form.contactNumber} onChange={value => change('contactNumber', value)} />
-              <FormField label="Email address" id="beneficiary-email" icon="email" optional type="email" maxLength="150" placeholder="e.g. juan@example.com" value={form.email} onChange={value => change('email', value)} />
+              <div>
+                <PhilippineMobileField id="beneficiary-contact" label="Mobile number" icon="mobile" value={form.contactNumber}
+                  describedBy={verifiedMobile ? 'beneficiary-contact-source' : undefined} onChange={value => change('contactNumber', value)} />
+                {verifiedMobile && <p id="beneficiary-contact-source" className="mt-1 text-sm text-copy">
+                  {!form.contactNumber ? 'Leaving this blank uses the verified number.' : usesVerifiedMobile
+                    ? <span className="inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ga-status-success">Verified by SMS</span>
+                    : 'Changed from the verified number'}
+                </p>}
+              </div>
+              <div>
+                <FormField label="Email address" id="beneficiary-email" icon="email" optional type="email" maxLength="150" placeholder="e.g. juan@example.com" value={form.email} onChange={value => change('email', value)} />
+                {usesVerifiedEmail && <span className="mt-2 inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ga-status-success">Verified</span>}
+              </div>
             </div></fieldset>
             {beneficiary && !isFacilitator && <div className="border-t border-line pt-5"><label htmlFor="beneficiary-status" className="ga-label">Record status</label><select id="beneficiary-status" value={form.status} onChange={event => change('status', event.target.value)} className="ga-input mt-2">{beneficiaryStatuses.slice(1).map(value => <option key={value} value={value}>{humanize(value)}</option>)}</select></div>}
           </fieldset>}

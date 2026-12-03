@@ -1,20 +1,11 @@
 import { useState } from 'react'
 import { Icon } from './icon.jsx'
+import { formatPhilippineMobileInput, localMobileDigits } from '../../utils/philippineMobile.js'
 
 const LOCAL_MOBILE_PATTERN = /^09\d{9}$/
 
-function localDigits(value) {
-  const digits = String(value ?? '').replace(/\D/g, '')
-  return digits.startsWith('639') ? `0${digits.slice(2)}` : digits
-}
-
-function formatPhilippineMobileInput(value) {
-  const digits = localDigits(value).slice(0, 11)
-  return [digits.slice(0, 4), digits.slice(4, 7), digits.slice(7, 11)].filter(Boolean).join(' ')
-}
-
 function getPhilippineMobileError(value, required = false) {
-  const digits = localDigits(value)
+  const digits = localMobileDigits(value)
   if (!digits) return required ? 'Enter a contact number.' : ''
   if (digits.length !== 11) return `Enter all 11 digits (${digits.length}/11 entered).`
   if (!LOCAL_MOBILE_PATTERN.test(digits)) return 'Use a Philippine mobile number starting with 09.'
@@ -24,7 +15,7 @@ function getPhilippineMobileError(value, required = false) {
 export function PhilippineMobileField({ describedBy, icon, id, label = 'Contact number', onChange, required = false, value }) {
   const [touched, setTouched] = useState(false)
   const formattedValue = formatPhilippineMobileInput(value)
-  const digitCount = localDigits(formattedValue).length
+  const digitCount = localMobileDigits(formattedValue).length
   const error = touched ? getPhilippineMobileError(formattedValue, required) : ''
   const hintId = `${id}-mobile-hint`
 

@@ -2,9 +2,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { SkeletonRows } from '../ui/skeleton.jsx'
-import { checkMobileIntakeFace, getAuthErrorMessage, isSessionExpiredError, requestBeneficiaryList, requestMobileAccount, requestMobileAccounts, requestMobileBurialIntakes, requestMobileIntake, reviewMobileAccount, reviewMobileIdentity } from '../../auth/staffAuth.js'
+import { checkMobileIntakeFace, getAuthErrorMessage, isSessionExpiredError, requestBeneficiaryList, requestMobileAccount, requestMobileAccounts, requestMobileBurialIntakes, requestMobileIntake, reviewMobileAccount, reviewMobileIdentity, updateBeneficiary } from '../../auth/staffAuth.js'
 import { BurialIntakeReview, IntakeCorrectionTargets, IntakeEvidence } from './MobileIntakeReview.jsx'
 import { registrationProgramSummary } from '../../utils/programApplication.js'
+import { displayMobileContact, localMobileDigits } from '../../utils/philippineMobile.js'
 import DeleteMobileAccount from './DeleteMobileAccount.jsx'
 
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
@@ -43,6 +44,11 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const [intakeReload, setIntakeReload] = useState(0)
   const [checkingFace, setCheckingFace] = useState(false)
   const [correctionTargets, setCorrectionTargets] = useState([])
+  const [completedLink, setCompletedLink] = useState(null)
+  const [contactUpdateError, setContactUpdateError] = useState('')
+  const [updatingContact, setUpdatingContact] = useState(false)
+  const contactHeading = useRef(null)
+  const verifiedMobile = account.contact?.mobileVerified ? account.contact.mobileNumber : null
   const intakeId = account.intakes?.[0]?.intakeId
   const currentTarget = selected?.beneficiaryId ?? null
   const targetCheck = intake?.faceCheck?.beneficiaryId === currentTarget ? intake?.faceCheck : null
@@ -65,6 +71,10 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   const identityDocument = identityEvidence?.document
   const reviewIdentityPath = identityDocument && `/beneficiaries?beneficiary=${encodeURIComponent(account.beneficiaryId)}&identityDocument=${encodeURIComponent(identityDocument.documentId)}&identityRequest=${encodeURIComponent(account.accountId)}#identity-photo-document`
   const pickupProfilePath = `/biometrics?beneficiary=${encodeURIComponent(account.beneficiaryId)}`
+
+  useEffect(() => {
+    if (completedLink) contactHeading.current?.focus()
+  }, [completedLink])
 
   useEffect(() => {
     if (!intakeId) return
@@ -134,12 +144,48 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       })
       setDecision(null)
       const linkResult = ['Mobile account linked to the existing beneficiary.', registrationProgramSummary(updated.registrationProgram)].filter(Boolean).join(' ')
+      if (decision.type === 'LINK' && updated.contactMismatch) {
+        setCompletedLink({ account: updated, message: linkResult })
+        return
+      }
       onReviewed(transferring ? 'Record moved to the verified mobile number. The old number was signed out.' : decision.type === 'LINK' ? linkResult : decision.type === 'RECOVERY' ? 'Applicant referred to account recovery.' : 'Request returned for correction.', updated.status)
     } catch (failure) {
       if (isSessionExpiredError(failure)) onSessionExpired()
       else setDecisionError(`${getAuthErrorMessage(failure)} Close this confirmation and refresh the requests if the record changed.`)
       throw failure
     }
+  }
+
+  async function useVerifiedNumber() {
+    if (updatingContact) return
+    setContactUpdateError('')
+    setUpdatingContact(true)
+    const { account: { beneficiaryId, contactMismatch, status }, message } = completedLink
+    try {
+      await updateBeneficiary(token, beneficiaryId, { contactNumber: contactMismatch.mobile, expectedContactNumber: contactMismatch.record })
+      onReviewed(message + ' The beneficiary record now uses the verified number.', status)
+    } catch (failure) {
+      if (isSessionExpiredError(failure)) onSessionExpired()
+      else setContactUpdateError(getAuthErrorMessage(failure))
+    } finally { setUpdatingContact(false) }
+  }
+
+  if (completedLink) {
+    const { account: { beneficiaryId, contactMismatch, status }, message } = completedLink
+    return <section className="space-y-4 p-5 sm:p-6" aria-labelledby="mobile-contact-review-title">
+      <h3 id="mobile-contact-review-title" ref={contactHeading} tabIndex={-1} className="text-xl font-bold text-ink">Mobile account linked</h3>
+      <p className="text-sm text-copy">The app verified a different number. Choose which number to use on the official beneficiary record.</p>
+      <dl className="grid gap-3 rounded-lg border border-line bg-slate-50 p-4 text-sm sm:grid-cols-2">
+        <div><dt className="text-copy">Current record number</dt><dd className="mt-1 break-words font-bold text-ink">{displayMobileContact(contactMismatch.record)}</dd></div>
+        <div><dt className="text-copy">Verified by SMS</dt><dd className="mt-1 break-words font-bold text-ink">{displayMobileContact(contactMismatch.mobile)}</dd></div>
+      </dl>
+      {contactUpdateError && <p role="alert" className="rounded-lg bg-danger-soft p-3 text-sm text-brand-red">{contactUpdateError}</p>}
+      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
+        <button type="button" className="ga-btn-primary whitespace-normal" onClick={useVerifiedNumber} disabled={updatingContact}>{updatingContact ? 'Updating…' : 'Update record to the verified number'}</button>
+        <button type="button" className="ga-btn-secondary" onClick={() => onReviewed(message, status)} disabled={updatingContact}>Keep record number</button>
+        {contactUpdateError && <button type="button" className="ga-btn-secondary" onClick={() => onOpenRecord(beneficiaryId)} disabled={updatingContact}>Open beneficiary record</button>}
+      </div>
+    </section>
   }
 
   return <section aria-labelledby="mobile-request-review-title" className="min-w-0 space-y-5 px-4 py-5 sm:px-6">
@@ -238,6 +284,11 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
       reasonLabel={transferring ? 'Transfer reason and evidence checked' : decision?.type === 'APPROVE' ? 'Identity evidence reviewed' : decision?.type === 'LINK' ? 'Evidence checked and account ownership confirmed' : 'Correction needed'}
       actionLabel={transferring ? 'Confirm number change' : decision?.type === 'RECOVERY' ? 'Refer for recovery' : decision?.type === 'APPROVE' ? 'Approve identity' : decision?.type === 'LINK' ? 'Confirm account link' : 'Send correction request'}
       confirmDisabled={confirmOwnership && !identityChecked}>
+      {decision?.type === 'LINK' && verifiedMobile && <div className="mt-4 rounded-lg border border-line bg-info-soft p-3 text-sm text-copy">
+        <p>Verified by SMS <strong className="ml-1 text-ink">{displayMobileContact(verifiedMobile)}</strong></p>
+        {!decision.person.contactNumber ? <p className="mt-1">This number will fill the empty contact field.</p>
+          : localMobileDigits(decision.person.contactNumber) !== localMobileDigits(verifiedMobile) && <p className="mt-1">The current record uses {displayMobileContact(decision.person.contactNumber)}. You can review both numbers after linking.</p>}
+      </div>}
       {confirmOwnership && <label className="mt-4 flex items-start gap-3 text-sm leading-6"><input type="checkbox" className="mt-1 size-4 shrink-0 accent-brand-blue" checked={identityChecked} onChange={event => setIdentityChecked(event.target.checked)} /><span>{transferring ? 'I checked the official ID against this beneficiary record and confirmed the applicant controls the new number.' : 'I verified that this mobile account belongs to the person in this beneficiary record.'}</span></label>}
       {decision?.type === 'REJECT' && intake && <IntakeCorrectionTargets intake={intake} selected={correctionTargets} onChange={setCorrectionTargets} />}
     </ConfirmationDialog>

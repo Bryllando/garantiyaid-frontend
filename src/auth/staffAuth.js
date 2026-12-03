@@ -773,7 +773,7 @@ export function reviewMobileIdentity(token, accountId, body) {
 export async function reviewMobileAccount(token, accountId, decision) {
   const data = await requestJson(`/mobile-account-requests/${encodeURIComponent(accountId)}/decision`, { token, body: decision })
   if (!data?.account) throw new Error('The server returned an unexpected mobile-account review response.')
-  return data.account
+  return data.contactMismatch ? { ...data.account, contactMismatch: data.contactMismatch } : data.account
 }
 
 export async function deleteMobileAccount(token, accountId, revision, reason) {
