@@ -19,6 +19,7 @@ const AdminStaffSecurityPage = lazy(() => import('./pages/AdminStaffSecurityPage
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
 const FacilitatorOperationsPage = lazy(() => import('./pages/FacilitatorOperationsPage.jsx'))
 const BeneficiaryManagementPage = lazy(() => import('./pages/BeneficiaryManagementPage.jsx'))
+const ProfileChangeRequestsPage = lazy(() => import('./pages/ProfileChangeRequestsPage.jsx'))
 const EnrollmentReviewPage = lazy(() => import('./pages/EnrollmentReviewPage.jsx'))
 const ProgramManagementPage = lazy(() => import('./pages/ProgramManagementPage.jsx'))
 const InitialPasswordPage = lazy(() => import('./pages/InitialPasswordPage.jsx'))
@@ -284,7 +285,11 @@ function App() {
   } else if (path === '/beneficiaries' || path === '/enrollments') {
     page = session.accessToken && session.user ? (
       path === '/beneficiaries' ? (
-        <BeneficiaryManagementPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
+        new URLSearchParams(route.search).get('view') === 'profile-changes' && ['SYSTEM_ADMIN', 'BARANGAY_FACILITATOR'].includes(session.user.role) ? (
+          <ProfileChangeRequestsPage search={route.search} session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
+        ) : (
+          <BeneficiaryManagementPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
+        )
       ) : (
         <EnrollmentReviewPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
       )

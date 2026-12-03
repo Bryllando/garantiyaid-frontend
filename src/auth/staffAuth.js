@@ -711,9 +711,28 @@ export async function requestMobileAccounts(token, filters = {}) {
 }
 
 export async function requestMobileRequestCount(token) {
+  return (await requestMobileRequestSummary(token)).pendingCount
+}
+
+export async function requestMobileRequestSummary(token) {
   const data = await requestJson('/mobile-account-requests/summary', { token, method: 'GET' })
   if (!Number.isInteger(data?.pendingCount)) throw new Error('Unable to load the mobile request count.')
-  return data.pendingCount
+  return data
+}
+
+const profileChangesPath = '/mobile-account-requests/profile-changes'
+
+export function requestProfileChanges(token, filters) {
+  return requestJson(`${profileChangesPath}${queryString(filters)}`, { token, method: 'GET' })
+}
+
+export async function requestProfileChange(token, id) {
+  const data = await requestJson(`${profileChangesPath}/${encodeURIComponent(id)}`, { token, method: 'GET' })
+  return data.intake
+}
+
+export function decideProfileChange(token, id, body) {
+  return requestJson(`${profileChangesPath}/${encodeURIComponent(id)}/decision`, { token, body })
 }
 
 export async function requestMobileAccount(token, id) {

@@ -3,6 +3,7 @@ import { getAuthErrorMessage, isSessionExpiredError, requestBurialReferral, requ
 import { ConfirmationDialog } from '../ui/confirmation-dialog.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { programApplicationStatus } from '../../utils/programApplication.js'
+import { profileChangeFields } from '../../utils/profileChanges.js'
 import BeneficiaryDocumentPreview from './BeneficiaryDocumentPreview.jsx'
 
 const detailNames = {
@@ -14,7 +15,8 @@ const labels = { NOT_CHECKED: 'Waiting for face check', MATCHED: 'Face matched',
 const officeFields = { receivingOffice: 'Receiving office', receivingAddress: 'Receiving office address', sendingOffice: 'Sending office', signatoryName: 'Signatory name', signatoryPosition: 'Signatory position' }
 const documentLabel = file => file.documentName || file.documentType.toLowerCase().replaceAll('_', ' ')
 const correctionItems = intake => [
-  ...Object.entries(detailNames).filter(([key]) => Object.hasOwn(intake.details, key)),
+  ...Object.entries(intake.kind === 'PROFILE_CHANGE' ? profileChangeFields : detailNames)
+    .filter(([key]) => Object.hasOwn(intake.kind === 'PROFILE_CHANGE' ? intake.details.changes : intake.details, key)),
   ...intake.files.map(file => [file.fileId, file.originalFileName]),
   ...(intake.kind === 'REGISTRATION' ? [['selfie', 'Live selfie']] : []),
   ...(intake.details.program ? [['program', 'Requested program']] : []),
@@ -68,7 +70,7 @@ export function IntakeEvidence({ intake, isAdmin, token, onSessionExpired, onNav
       </div>}
     </section>
     {intake.correction?.note && <section className="rounded-xl border border-line p-4 text-sm text-copy">
-      <h4 className="font-semibold text-ink">Correction requested</h4>
+      <h4 className="font-semibold text-ink">{intake.status === 'REJECTED' ? 'Reason declined' : 'Correction requested'}</h4>
       <p className="mt-1 whitespace-pre-wrap break-words">{intake.correction.note}</p>
       {targets.length > 0 && <ul className="mt-2 list-disc space-y-1 pl-5">{targets.map(([key, label]) => <li key={key} className="break-words">{label}</li>)}</ul>}
     </section>}

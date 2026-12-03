@@ -1,6 +1,7 @@
 import { enrollmentLocation, readEnrollmentLocation } from '../utils/enrollmentLocation.js'
 import { philippineDate } from '../utils/philippineDate.js'
 import { registrationProgramSummary } from '../utils/programApplication.js'
+import { profileChangeFields, profileChangesLocation } from '../utils/profileChanges.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
@@ -31,7 +32,7 @@ import {
   replaceBeneficiaryDocument,
   removeBeneficiaryDocument,
   requestBarangays,
-  requestMobileRequestCount,
+  requestMobileRequestSummary,
   reviewMobileAccount,
   requestBeneficiary,
   requestBeneficiaryDocuments,
@@ -213,6 +214,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
   const [importOpen, setImportOpen] = useState(false)
   const [mobileRequestsOpen, setMobileRequestsOpen] = useState(false)
   const [mobileRequestCount, setMobileRequestCount] = useState(0)
+  const [profilePending, setProfilePending] = useState(0)
   const [mobileCountRefresh, setMobileCountRefresh] = useState(0)
   const refreshMobileRequestCount = useCallback(() => setMobileCountRefresh(value => value + 1), [])
   const requestQuery = new URLSearchParams(window.location.search)
@@ -254,8 +256,11 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
     function refresh() {
       if (document.visibilityState !== 'visible') return
       const current = ++generation
-      requestMobileRequestCount(session.accessToken).then(count => {
-        if (active && current === generation) setMobileRequestCount(count)
+      requestMobileRequestSummary(session.accessToken).then(summary => {
+        if (active && current === generation) {
+          setMobileRequestCount(summary.pendingCount)
+          setProfilePending(summary.profileChangePendingCount ?? 0)
+        }
       }).catch(failure => {
         if (active && isSessionExpiredError(failure)) onSessionExpired()
       })
@@ -551,7 +556,7 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
       </header>
 
       {(role === 'SYSTEM_ADMIN' || role === 'DSWD_STAFF' || isFacilitator) && reviewReturn && <a href={reviewReturn} onClick={(event) => { event.preventDefault(); onNavigate(reviewReturn) }} className="ga-admin-link mb-3">← Return to enrollment review</a>}
-      {role === 'SYSTEM_ADMIN' && <div className={selectedId ? 'hidden xl:block' : ''}><BeneficiaryWorkflowNav currentPath="/beneficiaries" onNavigate={onNavigate} /></div>}
+      {canManage && <div className={selectedId ? 'hidden xl:block' : ''}><BeneficiaryWorkflowNav currentPath="/beneficiaries" onNavigate={onNavigate} profilePending={profilePending} isFacilitator={isFacilitator} /></div>}
 
       {role !== 'SYSTEM_ADMIN' && <section className={`mt-6 flex-col gap-3 rounded-xl border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy sm:flex-row sm:items-center sm:justify-between ${selectedId ? 'hidden xl:flex' : 'flex'}`}><p><strong className="text-ink">Privacy reminder:</strong> Open a record only when required for an assigned government-service task.</p><span className="shrink-0 font-bold text-brand-blue">Role-scoped access</span></section>}
 
@@ -607,6 +612,11 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
               {role === 'BARANGAY_FACILITATOR' && selected.status === 'ACTIVE' && <div className="border-b border-line p-5"><button type="button" className="ga-btn-secondary" onClick={() => onNavigate(`/burial-referrals?beneficiary=${selected.beneficiaryId}`)}>Prepare burial referral</button><p className="mt-2 text-sm text-muted-copy">Use this living applicant’s record to prepare a request concerning a deceased family member.</p></div>}
               <details className="border-b border-line"><summary id="beneficiary-details-heading" className="flex min-h-14 cursor-pointer scroll-mt-32 items-center justify-between gap-3 px-5 py-3 font-bold text-ink hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-brand-blue">Personal and contact details <Icon name="chevronDown" className="size-4" /></summary><div className="border-t border-line p-5"><dl className="grid grid-cols-2 gap-x-4 gap-y-5 text-sm"><div><dt className="text-muted-copy">Birth date</dt><dd className="mt-1 font-bold text-ink">{displayDate(selected.birthDate)}</dd></div><div><dt className="text-muted-copy">Sex</dt><dd className="mt-1 font-bold text-ink">{humanize(selected.sex)}</dd></div><div><dt className="text-muted-copy">Sitio / Purok</dt><dd className="mt-1 font-semibold text-copy">{selected.sitioPurok ?? 'Not recorded'}</dd></div><div className="col-span-2"><dt className="text-muted-copy">Address</dt><dd className="mt-1 font-semibold text-copy">{selected.address}</dd></div><div><dt className="text-muted-copy">Mobile</dt><dd className="mt-1 font-semibold text-copy">{selected.contactNumber ?? 'Not recorded'}</dd></div><div><dt className="text-muted-copy">PhilSys</dt><dd className="mt-1 font-semibold text-copy">{selected.philsysNumber ?? 'Not recorded'}</dd></div></dl>{canManage && <button type="button" onClick={() => setFormState({ beneficiary: selected })} className="ga-btn-secondary mt-5">Edit verified details</button>}</div></details>
 
+              {selected.lastProfileChange && <section className="border-b border-line p-5">
+                <h3 className="font-bold text-ink">Last approved profile change</h3>
+                <p className="mt-1 text-sm text-copy">{selected.lastProfileChange.fields.map(field => profileChangeFields[field]).join(', ')} · {displayDate(selected.lastProfileChange.approvedAt)}</p>
+                {canManage && selected.status === 'ACTIVE' && selected.mobileAccount?.status === 'LINKED' && <button type="button" className="ga-btn-secondary mt-3" onClick={() => onNavigate(profileChangesLocation(selected.lastProfileChange.intakeId))}>View approved request</button>}
+              </section>}
               <section className="border-t border-line p-5" aria-labelledby="beneficiary-documents-heading"><div className="flex items-center justify-between"><div><h3 id="beneficiary-documents-heading" tabIndex={-1} className="scroll-mt-32 font-extrabold focus:outline-none">Supporting documents</h3><p className="mt-1 text-sm text-muted-copy">PDF, JPG, or PNG · maximum 5 MB</p></div><span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold">{documents.length}</span></div>
                 {documents.length === 0 ? <p className="mt-4 rounded-lg border border-dashed border-line p-4 text-sm text-muted-copy">No documents have been uploaded.</p> : <ul className="mt-4 space-y-3">{documents.map((item) => <li key={item.documentId} id={item.documentId === identityDocumentId ? 'identity-photo-document' : undefined} tabIndex={item.documentId === identityDocumentId ? -1 : undefined} className={`scroll-mt-28 rounded-lg border p-4 ${item.documentId === identityDocumentId ? 'border-brand-blue bg-info-soft/40' : 'border-line'}`}>
                   {item.documentId === identityDocumentId && <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-semibold text-brand-blue">Photo ID used for mobile identity</p>{identityRequestId && <button type="button" className="ga-btn-secondary" onClick={() => onNavigate(`/beneficiaries?mobileRequest=${encodeURIComponent(identityRequestId)}`)}>Back to identity review</button>}</div>}<div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-sm font-bold text-ink [overflow-wrap:anywhere]">{item.documentName ? `Other — ${item.documentName}` : humanize(item.documentType)}</p><p className="mt-1 text-xs text-muted-copy [overflow-wrap:anywhere]">{item.originalFileName}</p>{item.uploadedByBeneficiaryId && <p className="mt-1 text-xs font-medium text-brand-blue">Sent from mobile</p>}</div><StatusBadge value={item.reviewStatus} /></div><DocumentReviewNote document={item} /><div className="mt-3 flex flex-wrap gap-2"><button type="button" onClick={() => setPreviewDocument(item)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-brand-blue hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="eye" className="size-4" />Preview</button><button type="button" onClick={() => download(item)} className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line px-3 text-sm font-semibold text-brand-blue hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="download" className="size-4" />Download</button>{canManage && ['SUBMITTED', 'REJECTED'].includes(item.reviewStatus) && <button type="button" disabled={documentBusy} onClick={() => { setRemoveError(''); setRemoveDocument(item) }} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red disabled:opacity-50"><Icon name="trash" className="size-4" />Remove</button>}{(role === 'DSWD_STAFF' || (role === 'SYSTEM_ADMIN' && item.documentId === identityDocumentId)) && item.reviewStatus === 'SUBMITTED' && <><button type="button" onClick={() => { setReviewError(''); setReviewDialog({ document: item, decision: 'ACCEPTED' }) }} className="min-h-11 rounded-lg bg-brand-green px-3 text-xs font-bold text-white">Accept</button><button type="button" onClick={() => { setReviewError(''); setReviewDialog({ document: item, decision: 'REJECTED' }) }} className="min-h-11 rounded-lg border border-red-200 px-3 text-xs font-bold text-brand-red hover:bg-danger-soft">Reject</button></>}</div>{canManage && item.reviewStatus === 'REJECTED' && <form noValidate onSubmit={(event) => uploadDocument(event, item)} className="mt-3 border-t border-line pt-3"><label htmlFor={`replacement-${item.documentId}`} className="text-xs font-bold text-ink">Upload corrected {humanize(item.documentType)}</label><input id={`replacement-${item.documentId}`} name="file" type="file" disabled={documentBusy} required accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" className="mt-2 block w-full text-xs text-copy file:mr-3 file:rounded-lg file:border-0 file:bg-info-soft file:px-3 file:py-2 file:font-bold file:text-brand-blue" /><button type="submit" disabled={documentBusy} className="mt-3 min-h-11 rounded-lg bg-brand-blue px-4 text-xs font-bold text-white">{uploadingDocument === item.documentId ? <LoadingLabel>Replacing document...</LoadingLabel> : 'Replace document'}</button>{currentUploadError?.documentId === item.documentId && <p role="alert" className="mt-3 text-sm leading-6 text-brand-red">{currentUploadError.message} Your chosen file is kept.</p>}</form>}</li>)}</ul>}
