@@ -107,7 +107,8 @@ export function BurialIntakeReview({ intake, isAdmin, token, onSessionExpired, o
     try {
       const result = await reviewMobileBurialIntake(token, intake.intakeId, { decision: action, revision: intake.revision, ...fields })
       if (result.referralId) onNavigate(`/burial-referrals?referral=${encodeURIComponent(result.referralId)}`)
-      onReviewed(action === 'RETURN' ? 'Burial request returned for correction.' : 'Mobile documents added to the burial referral.', action === 'RETURN' ? 'REJECTED' : 'LINKED')
+      const message = { RETURN: 'Burial request returned for correction.', CREATE: 'Burial referral draft created.', ATTACH: 'Mobile documents added to the burial referral.' }
+      onReviewed(message[action], action === 'RETURN' ? 'REJECTED' : 'LINKED')
     } catch (failure) {
       if (isSessionExpiredError(failure)) onSessionExpired()
       else setError(getAuthErrorMessage(failure))
@@ -132,12 +133,11 @@ export function BurialIntakeReview({ intake, isAdmin, token, onSessionExpired, o
   return <section className="space-y-5 px-4 py-5 sm:px-6">
     <IntakeEvidence intake={intake} isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired} />
     {intake.status === 'SUBMITTED' && <div className="space-y-4 border-t border-line pt-4">
-      <div className="flex flex-wrap gap-2"><button type="button" className="ga-btn-secondary" onClick={() => { setError(''); setDecision('RETURN') }} disabled={saving}>Request correction</button>{!isAdmin && beneficiaryId && <><button type="button" className="ga-btn-primary" disabled={saving} onClick={() => { setError(''); setDecision('CREATE') }}>Create referral draft</button><button type="button" className="ga-btn-secondary" disabled={saving} onClick={() => { setError(''); setDecision('ATTACH') }}>Attach to existing referral</button></>}</div>
+      <div className="flex flex-wrap gap-2">{beneficiaryId && <><button type="button" className="ga-btn-primary" disabled={saving} onClick={() => { setError(''); setDecision('CREATE') }}>Create referral draft</button><button type="button" className="ga-btn-secondary" disabled={saving} onClick={() => { setError(''); setDecision('ATTACH') }}>Attach to existing referral</button></>}<button type="button" className="ga-btn-secondary" onClick={() => { setError(''); setDecision('RETURN') }} disabled={saving}>Request correction</button></div>
       {!beneficiaryId && <p className="text-sm text-copy">Link the applicant’s beneficiary record before opening a referral.</p>}
-      {isAdmin && beneficiaryId && <p className="text-sm text-copy">This request is waiting for a referral draft. The facilitator assigned to the applicant’s barangay can create it from Burial referrals → Mobile burial requests.</p>}
       {['ATTACH', 'CREATE'].includes(decision) && <form className="space-y-4 rounded-xl border border-line p-4" onSubmit={saveReferral}>
         {decision === 'CREATE' ? <div className="grid gap-4 sm:grid-cols-2">{Object.entries(officeFields).map(([key, label]) => <label className="ga-label" key={key}>{label}<input required className="ga-input mt-1" maxLength={key === 'receivingAddress' ? 300 : 150} value={office[key] ?? ''} onChange={event => setOffice(current => ({ ...current, [key]: event.target.value }))} /></label>)}</div> : <label className="ga-label">Existing referral<select className="ga-input mt-1" required value={referralId} onChange={event => setReferralId(event.target.value)}><option value="">{referrals ? 'Choose a referral' : 'Loading referrals…'}</option>{referrals?.map(referral => <option key={referral.referralId} value={referral.referralId}>{referral.deceasedName} · {referral.status.toLowerCase().replaceAll('_', ' ')}</option>)}</select></label>}
-        <button className="ga-btn-primary" type="submit" disabled={saving}>{saving ? 'Saving…' : decision === 'CREATE' ? 'Save draft' : 'Attach documents'}</button>
+        <button className="ga-btn-primary" type="submit" disabled={saving || (decision === 'ATTACH' && !referralId)}>{saving ? 'Saving…' : decision === 'CREATE' ? 'Save draft' : 'Attach documents'}</button>
       </form>}
       {error && decision !== 'RETURN' && <p role="alert" className="text-sm text-brand-red">{error}</p>}
     </div>}

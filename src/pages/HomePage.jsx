@@ -26,11 +26,11 @@ const workflow = [
 const roles = [
   { title: 'Barangay Facilitator', duties: ['Prepares beneficiary records, enrollments, and referral requests.', 'Manages the local queue, verifies claims, and records physical handovers.'], scope: 'Records and operations within the assigned barangay.' },
   { title: 'DSWD Staff', duties: ['Reviews enrollments, referral requests, and program requirements.', 'Checks claims and reviews assigned concerns.'], scope: 'Enrollment decisions require a reviewer independent of the submitter.' },
-  { title: 'System Administrator', duties: ['Manages staff access, barangay assignments, events, and allocations.', 'Oversees reconciliation and audit records.'], scope: 'Burial referrals are read-only for Admin oversight.' },
+  { title: 'System Administrator', duties: ['Manages staff access, barangay assignments, events, and allocations.', 'Oversees reconciliation and audit records.'], scope: 'Can prepare burial referrals for DSWD review across barangays.' },
 ]
 
 const referralSteps = [
-  ['Prepare the case', 'Barangay facilitator', 'Record the living applicant, deceased person, receiving office, and supporting documents.'],
+  ['Prepare the case', 'Barangay facilitator or System Administrator', 'Record the living applicant, deceased person, receiving office, and supporting documents.'],
   ['Review the request', 'DSWD reviewer', 'Check the details and attachments. Return requests that need correction before preparing a letter.'],
   ['Print, sign, and issue', 'Designated officer and issuing staff', 'Staff print the reviewed letter for the designated officer to sign. Record issuance after the signed letter is handed over or dispatched.'],
   ['Record the office response', 'Barangay or DSWD staff', 'Record the actual receiving-office response, its outcome, and a traceable reference.'],

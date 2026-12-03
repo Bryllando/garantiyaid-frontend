@@ -20,5 +20,5 @@ test('burial referral information distinguishes preparation from assistance appr
   assert.match(source, /The receiving office assesses the request and decides the assistance/)
   assert.match(source, /Staff print the reviewed letter for the designated officer to sign/)
   assert.match(source, /Printing does not record issuance/)
-  assert.match(source, /Burial referrals are read-only for Admin oversight/)
+  assert.match(source, /prepare burial referrals for DSWD review/)
 })
