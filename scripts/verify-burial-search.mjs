@@ -13,6 +13,12 @@ const records = Array.from({ length: 21 }, (_, index) => ({
   beneficiary: { firstName: index === 0 ? 'Maria' : 'Applicant', lastName: `Demo ${index + 1}` },
   deceasedName: index === 0 ? 'Juan Demo' : `Deceased Demo ${index + 1}`, receivingOffice: 'Sample receiving office',
 }))
+const intake = {
+  intakeId: 'mobile-burial-fixture', kind: 'BURIAL', status: 'SUBMITTED', revision: 1,
+  account: { firstName: 'Sample', lastName: 'Mobile Applicant', beneficiaryId: 'sample-beneficiary' },
+  details: { deceasedName: 'Sample Deceased', deathDate: '2025-12-15', relationship: 'Child', purpose: 'Funeral expenses' },
+  files: [],
+}
 let empty = true, fail = false, hold = false, release
 const requests = [], errors = [], unexpected = []
 const vite = await createServer({ root, cacheDir: `${output}/.vite`, logLevel: 'error', define: { 'import.meta.env.VITE_API_URL': JSON.stringify('https://burial-ui.example.test/api/v1') }, server: { host: '127.0.0.1', port: 0, hmr: false } })
@@ -47,6 +53,9 @@ try {
     else if (path === '/beneficiaries') data = { beneficiaries: [], pagination: { total: 0, totalPages: 1, page: 1 } }
     else if (path === '/barangays') data = { barangays: [] }
     else if (path === '/programs') data = { programs: [], pagination: { total: 0, totalPages: 1, page: 1 } }
+    else if (path === '/mobile-account-requests/summary') data = { pendingCount: 1 }
+    else if (path === '/mobile-account-requests/intakes') data = { intakes: [intake], pagination: { total: 1, totalPages: 1 } }
+    else if (path === `/mobile-account-requests/intakes/${intake.intakeId}`) data = { intake }
     else { unexpected.push(path); return route.fulfill({ status: 404, json: { error: { message: 'No synthetic fixture for this route.' } } }) }
     return route.fulfill({ json: { success: true, data } })
   })
@@ -56,7 +65,7 @@ try {
   const search = page.getByRole('searchbox', { name: 'Applicant or deceased name', exact: true })
   const form = page.getByRole('form', { name: 'Find burial referrals' })
   const list = page.getByRole('region', { name: 'Burial referral list' })
-  const count = value => expect(list.getByRole('status')).toHaveText(`${value} ${value === 1 ? 'referral' : 'referrals'}`)
+  const count = value => expect(list.getByRole('status', { name: '', exact: true })).toHaveText(`${value} ${value === 1 ? 'referral' : 'referrals'}`)
   const screenshot = async name => {
     await page.evaluate(() => { window.scrollTo(0, 0); return document.fonts.ready })
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true)
@@ -72,6 +81,14 @@ try {
   await expect(list.getByRole('heading', { name: 'No burial referrals yet' })).toBeVisible()
   await expect(list).toContainText('read-only oversight')
   await expect(page.getByRole('button', { name: 'Choose applicant' })).toHaveCount(0)
+  const mobileRequests = page.getByRole('button', { name: 'Mobile burial requests', exact: true })
+  const inbox = page.getByRole('dialog', { name: 'Mobile account requests' })
+  await expect(mobileRequests).toHaveCount(0)
+  await page.goto(`${origin}/beneficiaries?mobileRequest=${intake.intakeId}&requestType=BURIAL`)
+  await expect(inbox).toContainText('This request is waiting for a referral draft')
+  await expect(inbox.getByRole('button', { name: 'Create referral draft' })).toHaveCount(0)
+  await page.goto(`${origin}/burial-referrals`)
+  await count(0)
   await expect(page.getByRole('button', { name: 'Previous', exact: true })).toHaveCount(0)
   await expect(search).toHaveAttribute('placeholder', 'Enter a name to search')
   assert.equal(await search.locator('..').locator('svg[aria-hidden="true"]').count(), 1, 'Search has a decorative shared SVG')
@@ -84,8 +101,20 @@ try {
   }
   await as('DSWD_STAFF')
   await expect(list).toContainText('Submitted requests will appear here for your review')
+  await expect(mobileRequests).toHaveCount(0)
   await as('BARANGAY_FACILITATOR')
   await expect(list).toContainText('Prepare burial referral')
+  await mobileRequests.click()
+  await expect(inbox.getByLabel('Request type')).toHaveValue('BURIAL')
+  await expect(inbox.getByLabel('Request status')).toHaveValue('PENDING')
+  await inbox.getByRole('button', { name: /Sample Mobile Applicant/ }).click()
+  await inbox.getByRole('button', { name: 'Create referral draft' }).click()
+  await expect(inbox.getByRole('button', { name: 'Save draft' })).toBeVisible()
+  await inbox.getByRole('button', { name: 'Close mobile account requests' }).click()
+  await expect(inbox).toHaveCount(0)
+  await expect(page).toHaveURL(`${origin}/beneficiaries`)
+  await page.goBack()
+  await expect(mobileRequests).toBeVisible()
   await page.getByRole('button', { name: 'Choose applicant', exact: true }).click()
   await expect(page).toHaveURL(`${origin}/beneficiaries`)
   empty = false
@@ -139,7 +168,7 @@ try {
   assert.ok(requests.every(request => request.method === 'GET'))
   assert.deepEqual(unexpected, [])
   assert.deepEqual(errors, [])
-  const result = { passed: true, syntheticDataOnly: true, widths: [1440, 1024, 768, 390, 320], checks: ['search SVG and label', 'applicant/deceased search', 'trimmed query', 'status and pagination reset', 'clear and focus', 'visible filters during load', 'role-specific empty guidance', 'error and refresh recovery', 'responsive layout', 'GET requests only'] }
+  const result = { passed: true, syntheticDataOnly: true, widths: [1440, 1024, 768, 390, 320], checks: ['search SVG and label', 'applicant/deceased search', 'trimmed query', 'status and pagination reset', 'clear and focus', 'visible filters during load', 'role-specific empty guidance', 'facilitator access to the mobile burial draft form', 'error and refresh recovery', 'responsive layout', 'GET requests only'] }
   await writeFile(`${output}/result.json`, JSON.stringify(result, null, 2))
   console.log(JSON.stringify(result))
 } finally {
