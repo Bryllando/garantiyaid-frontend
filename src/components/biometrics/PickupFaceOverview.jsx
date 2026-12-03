@@ -21,15 +21,29 @@ const identityStatuses = {
   APPROVED: 'Identity approved',
   CORRECTION: 'Correction requested',
 }
+const sources = { MOBILE: 'Mobile app', STAFF: 'Staff capture', REGISTRATION: 'Registration selfie' }
+const attemptResults = { FAILED: 'Unsuccessful', ENROLLED: 'Enrolled', PENDING_DUPLICATE_REVIEW: 'Awaiting duplicate review' }
+const attemptReasons = {
+  BIOMETRIC_LIVENESS_FAILED: 'The camera could not verify a live face.',
+  BIOMETRIC_CAPTURE_REJECTED: 'The camera could not detect a clear face.',
+  BIOMETRIC_FACE_COUNT_INVALID: 'The camera needs one visible face.',
+  ID_PORTRAIT_UNREADABLE: 'The photo on the approved ID could not be read.',
+  FACE_ID_MISMATCH: 'The selfie did not match the ID photo.',
+  FACE_PROFILE_MISMATCH: 'The selfie did not match the saved pickup face.',
+  BIOMETRIC_SERVICE_UNAVAILABLE: 'The face service was temporarily unavailable.',
+  REAL_FACE_SERVICE_REQUIRED: 'Live face processing was unavailable.',
+  IDENTITY_REVIEW_CHANGED: 'The beneficiary’s identity evidence changed during the check.',
+  BIOMETRIC_DUPLICATE_REVIEW_UNRESOLVED: 'The pickup face is still under duplicate review.',
+}
 const dateFormatter = new Intl.DateTimeFormat('en-PH', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila',
 })
 const displayDate = timestamp => timestamp ? dateFormatter.format(new Date(timestamp)) : 'Not recorded'
 
 function ProfileDetail({ label, value }) {
-  return <div>
-    <dt className="text-xs font-semibold text-muted-copy">{label}</dt>
-    <dd className="mt-1 font-semibold text-ink">{value}</dd>
+  return <div className="grid min-w-0 gap-1 px-3 py-2.5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)] sm:gap-4 sm:px-4">
+    <dt className="text-sm font-medium text-muted-copy">{label}</dt>
+    <dd className="min-w-0 break-words text-sm font-semibold text-ink">{value}</dd>
   </div>
 }
 
@@ -71,16 +85,21 @@ export default function PickupFaceOverview({
     : profile.insightfaceModel === 'gya-simulated-v1' ? 'SIMULATED' : 'LIVE_CAPTURE_REQUIRED'
   const status = faceStatuses[displayStatus] ?? faceStatuses.NOT_ENROLLED
   const recordPath = '/beneficiaries?beneficiary=' + encodeURIComponent(beneficiaryId)
+  const duplicateHold = ['PENDING_DUPLICATE_REVIEW', 'DUPLICATE_BLOCKED'].includes(displayStatus)
+  const officeRequired = !duplicateHold && (account?.setupReason === 'STAFF_ENROLLMENT_REQUIRED' || account?.attemptsLocked)
+  const mobileAttempt = account?.lastMobileAttempt
+  const pickup = account?.pickupProfile
+  const captureAvailable = canOpenStaffCapture && !isLoadingProfile && !profileError && !duplicateHold
 
   return <section className="ga-card p-5 sm:p-6" aria-labelledby="pickup-face-heading">
-    <header className="flex flex-wrap items-start justify-between gap-3">
-      <div className="flex items-center gap-3">
+    <header className="flex flex-col items-start gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+      <div className="flex min-w-0 items-center gap-3">
         <span className="grid size-10 shrink-0 place-items-center rounded-lg bg-info-soft text-brand-blue">
           <Icon name="biometrics" className="size-5" />
         </span>
         <h2 id="pickup-face-heading" className="ga-section-heading">Pickup face profile</h2>
       </div>
-      <button type="button" className="ga-btn-secondary" onClick={onRefresh}
+      <button type="button" className="ga-btn-secondary max-w-full text-left whitespace-normal" onClick={onRefresh}
         disabled={isLoadingProfile || isLoadingAccount || reminder.sending}>Refresh status</button>
     </header>
 
@@ -88,24 +107,46 @@ export default function PickupFaceOverview({
       {isLoadingProfile ? <p className="text-sm text-copy">Loading face profile…</p>
         : profileError ? <p className="text-sm text-brand-red">Unable to load the pickup face profile.</p>
           : <>
-            <p className={'inline-flex rounded-full border px-3 py-1 text-sm font-semibold ' + status[1]}>{status[0]}</p>
-            {profile?.biometricId && <dl className="mt-4 grid gap-3 rounded-lg border border-line bg-slate-50 p-4 sm:grid-cols-3">
-              <ProfileDetail label="Enrollment source" value={profile.selfEnrolled ? 'Mobile app' : 'Staff capture'} />
-              <ProfileDetail label="Enrolled on" value={displayDate(profile?.createdAt)} />
-              <ProfileDetail label="Last successful check" value={displayDate(profile?.lastVerifiedAt)} />
+            <p className={'inline-flex max-w-full rounded-lg border px-3 py-1 text-sm font-semibold ' + status[1]}>{status[0]}</p>
+            {profile?.biometricId && <dl className="mt-4 divide-y divide-line rounded-lg border border-line bg-slate-50">
+              <ProfileDetail label="Enrollment source" value={sources[pickup?.source] ?? (profile.selfEnrolled ? 'Mobile app' : 'Staff capture')} />
+              <ProfileDetail label="Enrolled on" value={displayDate(pickup?.recordedAt ?? profile.createdAt)} />
+              <ProfileDetail label="Last successful check" value={displayDate(pickup?.lastVerifiedAt ?? profile.lastVerifiedAt)} />
             </dl>}
           </>}
     </div>
 
-    {!isLoadingProfile && !profileError && account?.canRequestSetup && <button type="button" className="ga-btn-primary mt-4"
+    {account?.mobileLinked && typeof account.failedAttempts24h === 'number' && <section aria-labelledby="pickup-attempt-heading" className="mt-5 border-t border-line pt-4">
+      <h3 id="pickup-attempt-heading" className="text-sm font-bold text-ink">Last mobile attempt</h3>
+      {!mobileAttempt && <p className="mt-2 text-sm text-copy">No mobile face setup attempts recorded.</p>}
+      <dl className="mt-3 divide-y divide-line rounded-lg border border-line">
+        {mobileAttempt && <>
+          <ProfileDetail label="Attempted on" value={displayDate(mobileAttempt.at)} />
+          <ProfileDetail label="Result" value={attemptResults[mobileAttempt.result] ?? 'Unavailable'} />
+          {mobileAttempt.reason && <ProfileDetail label="Reason" value={attemptReasons[mobileAttempt.reason] ?? 'Face setup could not finish.'} />}
+        </>}
+        <ProfileDetail label="Failed in the last 24 hours" value={account.failedAttempts24h} />
+      </dl>
+    </section>}
+
+    {officeRequired && <section className="mt-5 rounded-lg border border-amber-200 bg-warning-soft p-4" aria-label="Office enrollment required">
+      <p className="text-sm font-bold text-ink">Office enrollment required</p>
+      <p className="mt-1 text-sm leading-6 text-copy">{account.attemptsLocked
+        ? 'Mobile face setup is paused until staff register a live face at the office.'
+        : 'A live face capture at the barangay office is needed to complete setup.'}</p>
+      {captureAvailable ? <a href="#capture-heading" className="ga-btn-primary mt-3 max-w-full whitespace-normal text-left">Register face at the office</a>
+        : <p className="mt-2 text-sm text-copy">An authorized Barangay Facilitator can register the face in person.</p>}
+    </section>}
+
+    {!officeRequired && !isLoadingProfile && !profileError && account?.canRequestSetup && <button type="button" className="ga-btn-primary mt-4 max-w-full whitespace-normal text-left"
       disabled={reminder.sending || Boolean(reminder.message)} onClick={sendReminder}>
       {reminder.sending ? <LoadingLabel>Sending reminder…</LoadingLabel> : 'Notify beneficiary to complete face setup'}
     </button>}
     {reminder.message && <p role="status" className="mt-2 text-sm text-copy">{reminder.message}</p>}
     {reminder.error && <p role="alert" className="mt-2 text-sm text-brand-red">{reminder.error}</p>}
-    {canOpenStaffCapture && !isLoadingProfile && !profileError && <a href="#capture-heading"
-      className="ga-admin-link mt-2 flex min-h-11 w-fit items-center gap-2">
-      Open staff face capture<Icon name="arrowRight" className="size-4" />
+    {!officeRequired && captureAvailable && <a href="#capture-heading"
+      className="ga-admin-link mt-2 flex min-h-11 w-fit max-w-full items-center gap-2">
+      Open staff face capture<Icon name="arrowRight" className="size-4 shrink-0" />
     </a>}
 
     <section className="mt-5 border-t border-line pt-4" aria-labelledby="pickup-account-heading">
@@ -117,7 +158,7 @@ export default function PickupFaceOverview({
       </p>}
       {account?.identityCheckedAt && <p className="mt-1 text-sm text-muted-copy">Last selfie check {displayDate(account.identityCheckedAt)}</p>}
       <a href={recordPath} className="ga-admin-link mt-2 inline-flex min-h-11 items-center gap-2">
-        Open beneficiary record<Icon name="arrowRight" className="size-4" />
+        Open beneficiary record<Icon name="arrowRight" className="size-4 shrink-0" />
       </a>
     </section>
   </section>
