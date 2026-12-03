@@ -17,6 +17,7 @@ import {
   createDistribution,
   createDistributionAllocations,
   createBeneficiary,
+  deleteMobileAccount,
   createProgram,
   createProgramCriterion,
   cancelDistributionSchedule,
@@ -490,6 +491,16 @@ test('beneficiary and enrollment workflows preserve scoped backend contracts', a
     manualDecisions: [{ criterionId: 'criterion-1', passed: true, remarks: 'Home visit verified.' }],
   })
   requests.forEach(({ options }) => assert.equal(options.headers.Authorization, 'Bearer staff-token'))
+})
+
+test('mobile account deletion sends revision and reason to the staff endpoint', async context => {
+  const fetch = context.mock.method(globalThis, 'fetch', async () => ({ ok: true, json: async () => ({ data: { deleted: true } }) }))
+  await deleteMobileAccount('staff-token', 'mobile-1', 2, 'Requested a new registration.')
+  const [url, options] = fetch.mock.calls[0].arguments
+  assert.match(url, /\/mobile-account-requests\/mobile-1\/delete$/)
+  assert.equal(options.method, 'POST')
+  assert.equal(options.headers.Authorization, 'Bearer staff-token')
+  assert.deepEqual(JSON.parse(options.body), { revision: 2, reason: 'Requested a new registration.' })
 })
 
 test('beneficiary document upload leaves the multipart boundary to the browser', async (context) => {

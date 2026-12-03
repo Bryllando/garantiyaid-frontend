@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import DashboardShell from '../components/layout/DashboardShell.jsx'
 import BeneficiaryImportDialog from '../components/beneficiaries/BeneficiaryImportDialog.jsx'
 import MobileAccountRequestsDialog from '../components/beneficiaries/MobileAccountRequestsDialog.jsx'
+import DeleteMobileAccount from '../components/beneficiaries/DeleteMobileAccount.jsx'
 import { IntakeEvidence } from '../components/beneficiaries/MobileIntakeReview.jsx'
 import BeneficiaryWorkflowNav from '../components/beneficiaries/BeneficiaryWorkflowNav.jsx'
 import BeneficiaryAssistanceProgress from '../components/beneficiaries/BeneficiaryAssistanceProgress.jsx'
@@ -581,7 +582,15 @@ function BeneficiaryManagementPage({ session, onLogout, onNavigate, onSessionExp
                 <Icon name="mobile" className="mt-0.5 size-5 shrink-0 text-brand-blue" />
                 <div className="min-w-0 flex-1"><h3 className="text-sm font-semibold">Mobile account</h3><p className="mt-1 text-sm text-copy">{selected.mobileAccount?.status === 'LINKED' ? archived ? 'Mobile beneficiary access removed.' : 'Linked to this beneficiary record. Documents and applications use the same person ID.' : 'No mobile account linked.'}</p>
                 {archived && <p className="mt-2 text-sm text-copy [overflow-wrap:anywhere]"><strong>Removal reason</strong> {selected.archiveReason}</p>}</div>
-                {role === 'SYSTEM_ADMIN' && <button type="button" onClick={() => { setLifecycleError(''); setLifecycleTarget(selected) }} className={archived ? 'ga-btn-secondary w-full shrink-0 sm:w-auto' : 'inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto'}><Icon name={archived ? 'reset' : 'trash'} className="size-4" />{archived ? 'Restore beneficiary' : 'Remove beneficiary'}</button>}
+                {role === 'SYSTEM_ADMIN' && <div className="flex flex-wrap gap-2">
+                  {selected.mobileAccountDeletion && <DeleteMobileAccount key={selected.mobileAccountDeletion.accountId} account={selected.mobileAccountDeletion}
+                    name={fullName(selected)} token={session.accessToken} onSessionExpired={onSessionExpired} onDeleted={() => {
+                      toast.success('Mobile account deleted. The number can be registered again.')
+                      setReload(value => value + 1)
+                      refreshMobileRequestCount()
+                    }} />}
+                  <button type="button" onClick={() => { setLifecycleError(''); setLifecycleTarget(selected) }} className={archived ? 'ga-btn-secondary w-full shrink-0 sm:w-auto' : 'inline-flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-red-200 px-3 text-sm font-semibold text-brand-red hover:bg-danger-soft focus-visible:outline-2 focus-visible:outline-brand-red sm:w-auto'}><Icon name={archived ? 'reset' : 'trash'} className="size-4" />{archived ? 'Restore beneficiary' : 'Remove beneficiary'}</button>
+                </div>}
               </section>
               <section aria-label="Location hierarchy" className="border-b border-line p-5"><dl className="grid gap-4 text-sm sm:grid-cols-3">{[['City', selected.barangay?.city], ['Barangay', selected.barangay?.barangayName], ['Sitio / Purok', selected.sitioPurok]].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-copy">{label}</dt><dd className="mt-1 font-semibold text-ink [overflow-wrap:anywhere]">{value || 'Not recorded'}</dd></div>)}</dl>{needsLocationReview(selected) && <p className="mt-3 text-xs leading-5 text-brand-amber">Sitio / Purok needs location review. Its existing text is retained until staff confirm the area under this Barangay.</p>}</section>
               <BeneficiaryAssistanceProgress key={`${selected.beneficiaryId}:${reload}`} beneficiary={selected} token={session.accessToken} role={role} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />

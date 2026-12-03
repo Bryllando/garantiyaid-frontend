@@ -5,6 +5,7 @@ import { SkeletonRows } from '../ui/skeleton.jsx'
 import { checkMobileIntakeFace, getAuthErrorMessage, isSessionExpiredError, requestBeneficiaryList, requestMobileAccount, requestMobileAccounts, requestMobileBurialIntakes, requestMobileIntake, reviewMobileAccount, reviewMobileIdentity } from '../../auth/staffAuth.js'
 import { BurialIntakeReview, IntakeCorrectionTargets, IntakeEvidence } from './MobileIntakeReview.jsx'
 import { registrationProgramSummary } from '../../utils/programApplication.js'
+import DeleteMobileAccount from './DeleteMobileAccount.jsx'
 
 const fullName = person => [person.firstName, person.middleName, person.lastName].filter(Boolean).join(' ')
 const date = value => new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
@@ -142,9 +143,13 @@ function LinkReview({ isAdmin, account, token, onSessionExpired, onReviewed, onO
   }
 
   return <section aria-labelledby="mobile-request-review-title" className="min-w-0 space-y-5 px-4 py-5 sm:px-6">
-    <div className="rounded-xl border border-line bg-slate-50 px-4 py-4 sm:p-5">
-      <h3 id="mobile-request-review-title" tabIndex={-1} className="text-xl font-bold text-ink focus-visible:outline-brand-blue">{fullName(account)}</h3>
-      <p className="mt-1 text-sm text-copy">Birth date: <strong>{date(account.birthDate)}</strong></p>
+    <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-line bg-slate-50 px-4 py-4 sm:p-5">
+      <div>
+        <h3 id="mobile-request-review-title" tabIndex={-1} className="text-xl font-bold text-ink focus-visible:outline-brand-blue">{fullName(account)}</h3>
+        <p className="mt-1 text-sm text-copy">Birth date: <strong>{date(account.birthDate)}</strong></p>
+      </div>
+      {isAdmin && account.phoneVerified && <DeleteMobileAccount account={account} name={fullName(account)} token={token}
+        onSessionExpired={onSessionExpired} onDeleted={() => onReviewed('Mobile account deleted. The number can be registered again.', 'DELETED')} />}
     </div>
     {account.awaitingEvidence && <div className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-ink">
       <h4 className="font-semibold">Waiting for photo ID and selfie</h4>

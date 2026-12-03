@@ -756,6 +756,11 @@ export async function reviewMobileAccount(token, accountId, decision) {
   return data.account
 }
 
+export async function deleteMobileAccount(token, accountId, revision, reason) {
+  const data = await requestJson(`/mobile-account-requests/${encodeURIComponent(accountId)}/delete`, { token, body: { revision, reason } })
+  if (data?.deleted !== true) throw new Error('The server returned an unexpected mobile-account deletion response.')
+}
+
 export async function createBeneficiary(token, beneficiary) {
   const data = await requestJson('/beneficiaries', { token, body: beneficiary })
   if (!data?.beneficiary) throw new Error('The server returned an unexpected beneficiary response.')
