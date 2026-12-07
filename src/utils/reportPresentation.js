@@ -254,6 +254,17 @@ export function reportDocument(snapshot, user) {
   return { title: reportLabel(scope.type), kind: scope.type, generatedAt: report.generatedAt, metadata: [...reportCoverage(scope, event), ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(report.generatedAt)]], sections, disclaimer: 'For authorized review. Use COA-certified records where certification is required.' }
 }
 
+export function auditActionTone({ action = '', details }) {
+  if (action === 'AUDIT_FLAG_REVIEWED') {
+    if (details?.outcome === 'CLEARED') return 'success'
+    if (details?.outcome === 'FOLLOW_UP_REQUIRED') return 'warning'
+  }
+  if (/(^|_)(FAILED|REJECTED|DENIED|INVALID|BLOCKED|DELETED|VOIDED|EXPIRED)(_|$)/.test(action)) return 'danger'
+  if (/(^|_)(FLAGGED|CANCELLATION|CANCELLED|REVERSED|ARCHIVED|SUSPENDED|LOCKED|CORRECTION|PAUSED|MISMATCH|AWAITING|DISPUTE|ESCALATED|NO_MATCH|RETRIED)(_|$)/.test(action)) return 'warning'
+  if (/(^|_)(ACCEPTED|APPROVED|VERIFIED|ISSUED|RELEASED|COMPLETED|CONFIRMED|CLEARED|RESTORED|RESOLVED|FUNDING_ADDED)(_|$)/.test(action)) return 'success'
+  return 'routine'
+}
+
 export function auditDocument(exported, filters, user) {
   return {
     title: 'Audit logs', kind: 'AUDIT', generatedAt: exported.generatedAt,

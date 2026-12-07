@@ -1,7 +1,27 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { reportFixture, reportEvent, auditFixtures } from '../scripts/fixtures/report-snapshots.js'
-import { auditDocument, formatReportMoney, formatReportNumber, orderedReportFacts, reportFinding, reportDefinition, reportDocument, reportExplanation } from '../src/utils/reportPresentation.js'
+import { auditActionTone, auditDocument, formatReportMoney, formatReportNumber, orderedReportFacts, reportFinding, reportDefinition, reportDocument, reportExplanation } from '../src/utils/reportPresentation.js'
+
+test('audit action tones distinguish routine activity, successful outcomes, review attention and failures', () => {
+  for (const [action, tone] of [
+    ['STAFF_LOGIN', 'routine'],
+    ['MOBILE_SESSION_REVOKED', 'routine'],
+    ['REPORT_SNAPSHOT_GENERATED', 'routine'],
+    ['PHYSICAL_ASSISTANCE_RELEASED', 'success'],
+    ['SMS_GATEWAY_ACCEPTED', 'success'],
+    ['CLAIM_VERIFIED_BY_QR', 'success'],
+    ['AUDIT_ALLOCATION_CANCELLATIONS_FLAGGED', 'warning'],
+    ['DISTRIBUTION_ALLOCATION_CANCELLED', 'warning'],
+    ['STAFF_LOGIN_FAILED', 'danger'],
+    ['ENROLLMENT_REJECTED', 'danger'],
+    ['BENEFICIARY_PERMANENTLY_DELETED', 'danger'],
+  ]) {
+    assert.equal(auditActionTone({ action }), tone, action)
+  }
+  assert.equal(auditActionTone({ action: 'AUDIT_FLAG_REVIEWED', details: { outcome: 'CLEARED' } }), 'success')
+  assert.equal(auditActionTone({ action: 'AUDIT_FLAG_REVIEWED', details: { outcome: 'FOLLOW_UP_REQUIRED' } }), 'warning')
+})
 
 test('report documents preserve complete records, exact coverage, supporting sections and unavailable figures', () => {
   const scope = { type: 'SUMMARY', distributionId: reportEvent.distributionId }

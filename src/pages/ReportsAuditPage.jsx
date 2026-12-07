@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { OverviewEmptyState } from '../components/ui/overview.jsx'
-import { auditDocument, formatReportMoney, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
+import { auditActionTone, auditDocument, formatReportMoney, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
 import {
   getAuthErrorMessage,
   isSessionExpiredError,
@@ -35,21 +35,28 @@ const auditCommonActions = {
   DISTRIBUTION_ALLOCATION_CREATED: 'Allocation added',
   DISTRIBUTION_ALLOCATION_CANCELLED: 'Allocation cancelled',
   PHYSICAL_ASSISTANCE_RELEASED: 'Assistance released',
+  SMS_GATEWAY_ACCEPTED: 'SMS gateway accepted',
   [auditFlagAction]: 'Repeated allocation cancellations',
   AUDIT_FLAG_REVIEWED: 'Audit review recorded',
 }
 const auditActionLabel = action => auditCommonActions[action] ?? humanize(action)
+const auditTones = {
+  routine: { label: 'Routine', icon: 'minimize', style: 'border-line bg-slate-50 text-slate-700' },
+  success: { label: 'Success', icon: 'check', style: 'ga-status-success' },
+  warning: { label: 'Attention', icon: 'info', style: 'ga-status-warning' },
+  danger: { label: 'Failed or removed', icon: 'close', style: 'ga-status-danger' },
+}
 
-function OversightNavigation({ onNavigate, role }) {
+function OversightNavigation({ onNavigate, role, className = 'mt-5 flex flex-wrap gap-2' }) {
   if (role !== 'SYSTEM_ADMIN') return null
-  return <nav className="mt-5 flex flex-wrap gap-2" aria-label="Related oversight tools">{[
+  return <nav className={className} aria-label="Related oversight tools">{[
     window.location.pathname === '/reports' ? ['Audit logs', '/audit-logs'] : ['Reports', '/reports'],
     ['Live monitoring', '/dswd/live-dashboard'],
   ].map(([label, href]) => <a key={href} href={href} onClick={(event) => { event.preventDefault(); onNavigate(href) }} className="inline-flex min-h-11 items-center rounded-lg border border-line bg-white px-4 text-sm font-bold text-brand-blue hover:border-blue-200 hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue">{label}</a>)}</nav>
 }
 
 function humanize(value = '') {
-  return value.toLowerCase().replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()).replace(/\bQr\b/g, 'QR')
+  return value.toLowerCase().replaceAll('_', ' ').replace(/^./, (letter) => letter.toUpperCase()).replace(/\b(qr|sms|totp|otp|pdf|csv|ai|dswd)\b/gi, acronym => acronym.toUpperCase())
 }
 
 function formatDate(value) {
@@ -423,6 +430,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
     dateTo: params.get('dateTo') || '',
   }))
   const [filters, setFilters] = useState(draft)
+  const [filtersExpanded, setFiltersExpanded] = useState(() => Object.entries(draft).some(([key, value]) => value && (!flagsOnly || key !== 'action')))
   const [page, setPage] = useState(1)
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
@@ -543,6 +551,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
 
   const logs = data?.auditLogs ?? []
   const reviewedOnPage = logs.filter(log => log.flagReview).length
+  const appliedFilterCount = Object.entries(filters).filter(([key, value]) => value && (!flagsOnly || key !== 'action')).length
   const summary = [
     ['Matching records', data?.pagination.total ?? 0],
     ...(flagsOnly
@@ -554,42 +563,85 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
   return (
     <DashboardShell breadcrumbs={['Operations', 'Oversight', 'Audit logs']} currentPath="/audit-logs" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Audit logs" user={session.user}>
       <div className="ga-reports-workspace">
-      <header className="ga-page-header flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6"><div><h1 className="ga-page-title"><Icon name="audit" className="size-6" />Audit logs</h1><p className="ga-page-copy">Review staff and system actions, inspect recorded details, and export the applied coverage.</p></div><button type="button" onClick={exportPdf} disabled={isLoading || isDownloadingPdf || Boolean(error) || !data} className="ga-btn-primary"><Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download PDF'}</button></header>
-      <OversightNavigation onNavigate={onNavigate} role={session.user.role} />
-
-      <nav className="mt-5 flex flex-wrap gap-2" aria-label="Audit views">
-        {[['/audit-logs', 'Activity', !flagsOnly], ['/audit-logs?view=flags', 'Review flags', flagsOnly]].map(([href, label, selectedView]) => (
-          <a key={href} href={href} className={selectedView ? 'ga-btn-primary' : 'ga-btn-secondary'} aria-current={selectedView ? 'page' : undefined} onClick={event => {
-            event.preventDefault()
-            onNavigate(href)
-          }}>{label}</a>
-        ))}
-      </nav>
-      {flagsOnly && <p className="mt-3 text-sm text-muted-copy">Three allocation cancellations in the same distribution on one Philippine calendar day create a flag for review.</p>}
-
-      <form onSubmit={applyFilters} className="ga-card mt-6 p-5 sm:p-6" aria-label="Audit log filters">
-        <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          {!flagsOnly && <>
-            <AuditSearchInput label="Staff member" name="staffSearch" placeholder="Name or staff ID" draft={draft} setDraft={setDraft} />
-            <AuditSearchInput label="Beneficiary" name="beneficiarySearch" placeholder="Name or beneficiary ID" draft={draft} setDraft={setDraft} />
-          </>}
-          <AuditSearchInput label="Distribution" name="distributionSearch" placeholder="Event title or distribution ID" draft={draft} setDraft={setDraft} />
+      <header className="ga-page-header flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="ga-page-title"><Icon name="audit" className="size-6" />Audit logs</h1>
+          <p className="ga-page-copy">Review staff and system actions and export the matching records.</p>
         </div>
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{!flagsOnly && <div>
-          <label htmlFor="audit-action" className="ga-label">Action</label>
-          <input id="audit-action" list="audit-action-options" value={draft.action} onChange={(event) => setDraft((current) => ({ ...current, action: event.target.value }))} placeholder="Choose an action or enter its code" maxLength={100} className="ga-input mt-2" />
-          <datalist id="audit-action-options">{Object.entries(auditCommonActions).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</datalist>
-        </div>}<div><label htmlFor="audit-entity" className="ga-label">Entity</label><input id="audit-entity" value={draft.entityAffected} onChange={(event) => setDraft((current) => ({ ...current, entityAffected: event.target.value }))} placeholder="e.g. REPORT" className="ga-input mt-2 uppercase placeholder:normal-case" /></div><div><label htmlFor="audit-date-from" className="ga-label">Date from</label><input id="audit-date-from" type="date" value={draft.dateFrom} onChange={(event) => setDraft((current) => ({ ...current, dateFrom: event.target.value }))} className="ga-input mt-2" /></div><div><label htmlFor="audit-date-to" className="ga-label">Date to</label><input id="audit-date-to" type="date" value={draft.dateTo} onChange={(event) => setDraft((current) => ({ ...current, dateTo: event.target.value }))} className="ga-input mt-2" /></div><div className="flex gap-2 self-end"><button type="submit" className="ga-btn-primary flex-1">Apply</button><button type="button" onClick={clearFilters} className="ga-btn-secondary flex-1">Reset</button></div></div>
-        {filterError && <p role="alert" className="mt-3 text-sm text-brand-red">{filterError}</p>}
-        <p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-muted-copy">Download PDF includes every record matching the applied filters. Apply draft filter changes before exporting them.</p>
+        <button type="button" onClick={exportPdf} disabled={isLoading || isDownloadingPdf || Boolean(error) || !data} className="ga-btn-primary">
+          <Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download PDF'}
+        </button>
+      </header>
+
+      <div className="mt-4 flex flex-col gap-2 border-b border-line sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <nav className="flex gap-1" aria-label="Audit views">
+          {[['/audit-logs', 'Activity', !flagsOnly], ['/audit-logs?view=flags', 'Review flags', flagsOnly]].map(([href, label, selectedView]) => (
+            <a key={href} href={href} className={`inline-flex min-h-12 items-center rounded-t-lg border-b-2 px-4 text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue ${selectedView ? 'border-brand-blue bg-info-soft text-brand-blue' : 'border-transparent text-copy hover:bg-slate-100'}`} aria-current={selectedView ? 'page' : undefined} onClick={event => {
+              event.preventDefault()
+              onNavigate(href)
+            }}>{label}</a>
+          ))}
+        </nav>
+        <OversightNavigation onNavigate={onNavigate} role={session.user.role} className="flex flex-wrap gap-2 pb-2" />
+      </div>
+
+      <form onSubmit={applyFilters} className="ga-card mt-5 p-4 sm:p-5" aria-label="Audit log filters">
+        <h2 className="sr-only text-base font-extrabold text-ink sm:not-sr-only">Filter {flagsOnly ? 'review flags' : 'activity'}</h2>
+        {flagsOnly && <p className="mt-1 text-sm text-muted-copy">Three allocation cancellations in one distribution on the same Philippine calendar day create a review flag.</p>}
+        <button type="button" aria-expanded={filtersExpanded} aria-controls="audit-filter-fields" onClick={() => setFiltersExpanded(current => !current)}
+          className="flex min-h-11 w-full items-center justify-between rounded-lg px-1 text-left text-sm font-bold text-ink focus-visible:outline-2 focus-visible:outline-brand-blue sm:hidden">
+          <span className="flex items-center gap-2">
+            <Icon name="search" className="size-4 text-brand-blue" />Filters
+            {appliedFilterCount > 0 && <span className="font-medium text-muted-copy">({appliedFilterCount} applied)</span>}
+          </span>
+          <Icon name={filtersExpanded ? 'minimize' : 'chevronDown'} className="size-4 text-brand-blue" />
+        </button>
+        <div id="audit-filter-fields" className={filtersExpanded ? '' : 'hidden sm:block'}>
+          <div className={`mt-4 grid gap-3 sm:grid-cols-2 ${flagsOnly ? 'lg:grid-cols-4' : 'lg:grid-cols-12'}`}>
+            {!flagsOnly && <>
+              <div className="lg:col-span-4"><AuditSearchInput label="Staff member" name="staffSearch" placeholder="Name or staff ID" draft={draft} setDraft={setDraft} /></div>
+              <div className="lg:col-span-4"><AuditSearchInput label="Beneficiary" name="beneficiarySearch" placeholder="Name or beneficiary ID" draft={draft} setDraft={setDraft} /></div>
+            </>}
+            <div className={flagsOnly ? '' : 'lg:col-span-4'}><AuditSearchInput label="Distribution" name="distributionSearch" placeholder="Event title or distribution ID" draft={draft} setDraft={setDraft} /></div>
+            {!flagsOnly && <div className="lg:col-span-3">
+              <label htmlFor="audit-action" className="ga-label">Action</label>
+              <input id="audit-action" list="audit-action-options" value={draft.action} onChange={event => setDraft(current => ({ ...current, action: event.target.value }))} placeholder="Choose or enter an action" maxLength={100} className="ga-input mt-1.5" />
+              <datalist id="audit-action-options">{Object.entries(auditCommonActions).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</datalist>
+            </div>}
+            <div className={flagsOnly ? '' : 'lg:col-span-3'}><AuditSearchInput label="Entity" name="entityAffected" placeholder="e.g. REPORT" draft={draft} setDraft={setDraft} /></div>
+            {[['dateFrom', 'Date from'], ['dateTo', 'Date to']].map(([name, label]) => (
+              <div key={name} className={flagsOnly ? '' : 'lg:col-span-3'}>
+                <label htmlFor={`audit-${name}`} className="ga-label">{label}</label>
+                <input id={`audit-${name}`} type="date" value={draft[name]} onChange={event => setDraft(current => ({ ...current, [name]: event.target.value }))} className="ga-input mt-1.5 min-w-0" />
+              </div>
+            ))}
+          </div>
+          {filterError && <p role="alert" className="mt-3 text-sm text-brand-red">{filterError}</p>}
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
+            <p className="text-sm text-muted-copy">PDF exports use the applied filters.</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={clearFilters} className="ga-btn-secondary min-h-11">Reset</button>
+              <button type="submit" className="ga-btn-primary min-h-11">Apply</button>
+            </div>
+          </div>
+        </div>
       </form>
       {pdfError && <p role="alert" className="ga-report-feedback">{pdfError}</p>}
-      {!isLoading && !error && lastCheckedAt && <p className="mt-4 text-sm text-muted-copy">{refreshError ? 'Refresh unavailable. Last checked at ' : 'Live refresh on. Last checked at '}{auditCheckTime.format(lastCheckedAt)} PHT</p>}
 
-      {isLoading ? <ReportSkeleton /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-5" role="alert"><h2 className="font-extrabold text-ink">Audit logs could not be loaded</h2><p className="mt-2 text-sm leading-6 text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setFilters({ ...filters }) }} className="ga-btn-primary mt-4">Try again</button></section> : <>
-        <section className="mt-6 grid gap-4 sm:grid-cols-3" aria-label="Audit log summary">
-          {summary.map(([label, count]) => <article key={label} className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">{label}</p><p className="mt-3 text-3xl font-black text-ink">{numberFormatter.format(count)}</p></article>)}
-        </section>
+      {isLoading ? <ReportSkeleton /> : error ? <section className="mt-5 rounded-xl border border-amber-200 bg-white p-5" role="alert"><h2 className="font-extrabold text-ink">Audit logs could not be loaded</h2><p className="mt-2 text-sm leading-6 text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setFilters({ ...filters }) }} className="ga-btn-primary mt-4">Try again</button></section> : <>
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-3 rounded-xl border border-line bg-white px-4 py-3 sm:px-5">
+          <dl className="flex flex-wrap gap-x-5 gap-y-2" aria-label="Audit log summary">
+            {summary.map(([label, count]) => (
+              <div key={label} className="flex flex-row-reverse items-baseline gap-1.5">
+                <dt className="text-xs text-muted-copy">{label}</dt>
+                <dd className="m-0 text-sm font-extrabold tabular-nums text-ink">{numberFormatter.format(count)}</dd>
+              </div>
+            ))}
+          </dl>
+          {lastCheckedAt && <p className={`flex items-start gap-1.5 text-xs ${refreshError ? 'text-brand-amber' : 'text-muted-copy'}`}>
+            <Icon name={refreshError ? 'info' : 'clock'} className="size-4 shrink-0" />{refreshError ? 'Refresh unavailable. Last checked at ' : 'Live refresh on. Last checked at '}{auditCheckTime.format(lastCheckedAt)} PHT
+          </p>}
+        </div>
         <AuditTable logs={logs} flagsOnly={flagsOnly} onViewDetails={setSelectedLog} />
         <Pagination pagination={data.pagination} disabled={isDownloadingPdf} onPage={(nextPage) => { setIsLoading(true); setPage(nextPage) }} />
       </>}
@@ -603,7 +655,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
 function AuditSearchInput({ label, name, placeholder, draft, setDraft }) {
   return <div><label htmlFor={`audit-${name}`} className="ga-label">{label}</label>
     <input id={`audit-${name}`} value={draft[name]} onChange={event => setDraft(current => ({ ...current, [name]: event.target.value }))}
-      placeholder={placeholder} maxLength={100} className="ga-input mt-2" />
+      placeholder={placeholder} maxLength={100} className="ga-input mt-1.5" />
   </div>
 }
 
@@ -611,42 +663,62 @@ function AuditTable({ logs, flagsOnly, onViewDetails }) {
   if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title={flagsOnly ? 'No review flags found' : 'No audit records found'}><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
 
   return (
-    <div className="ga-card mt-5 overflow-hidden">
+    <section className="ga-card mt-4 overflow-hidden" aria-labelledby="audit-records-heading">
+      <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-line px-4 py-3 sm:px-5">
+        <h2 id="audit-records-heading" className="text-base font-extrabold text-ink">{flagsOnly ? 'Flagged activity' : 'Audit activity'}</h2>
+        {!flagsOnly && <ul className="flex flex-wrap gap-1.5" aria-label="Action color key">
+          {Object.keys(auditTones).map(tone => <li key={tone}><AuditToneBadge tone={tone} /></li>)}
+        </ul>}
+      </header>
       <ul className="divide-y divide-line md:hidden" aria-label="Audit log records">
-        {logs.map((log) => <li key={log.auditId} className="p-5">
+        {logs.map((log) => <li key={log.auditId} className="px-4 py-3 sm:px-5">
           <AuditAction log={log} />
-          <p className="mt-1 text-sm leading-6 text-copy">{auditActor(log)} · {formatDate(log.createdAt)}</p>
-          <p className="mt-1 text-xs text-muted-copy">{humanize(log.entityAffected)}</p>
-          <AuditDetails log={log} onOpen={onViewDetails} />
+          <p className="mt-2 break-words text-sm font-bold text-ink">{auditActor(log)}{log.user?.employeeId && <span className="ml-2 text-xs font-medium text-muted-copy">{log.user.employeeId}</span>}</p>
+          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
+            <p className="text-xs leading-5 text-muted-copy">{formatDate(log.createdAt)} · {humanize(log.entityAffected)}</p>
+            <AuditDetails log={log} onOpen={onViewDetails} />
+          </div>
         </li>)}
       </ul>
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full min-w-[600px] border-collapse text-left text-sm">
+        <table className="w-full min-w-[620px] table-fixed border-collapse text-left text-sm">
           <caption className="sr-only">Audit log records</caption>
-          <thead className="border-b border-line bg-slate-50 text-xs uppercase tracking-[0.08em] text-muted-copy">
-            <tr>{['Recorded', 'Actor', 'Action', 'Entity', 'Details'].map(label => <th key={label} scope="col" className="px-4 py-3">{label}</th>)}</tr>
+          <colgroup>
+            <col className="w-[17%]" /><col className="w-[23%]" /><col className="w-[31%]" /><col className="w-[14%]" /><col className="w-[15%]" />
+          </colgroup>
+          <thead className="border-b border-line bg-slate-50 text-xs font-bold text-muted-copy">
+            <tr>{['Recorded', 'Actor', 'Action', 'Entity', 'Details'].map(label => <th key={label} scope="col" className={`px-4 py-2.5 ${label === 'Details' ? 'text-right' : ''}`}>{label}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-line">
             {logs.map((log) => <tr key={log.auditId} className="hover:bg-slate-50/70">
-              <td className="whitespace-nowrap px-4 py-4 text-xs text-muted-copy">{formatDate(log.createdAt)}</td>
-              <td className="px-4 py-4">
+              <td className="px-4 py-2.5 text-xs leading-5 tabular-nums text-muted-copy">{formatDate(log.createdAt)}</td>
+              <td className="px-4 py-2.5">
                 <p className="break-words font-bold text-ink">{auditActor(log)}</p>
-                {log.user?.employeeId && <p className="mt-1 text-xs text-muted-copy">{log.user.employeeId}</p>}
+                {log.user?.employeeId && <p className="mt-0.5 break-words text-xs text-muted-copy">{log.user.employeeId}</p>}
               </td>
-              <td className="px-4 py-4"><AuditAction log={log} /></td>
-              <td className="px-4 py-4 text-copy">{humanize(log.entityAffected)}</td>
-              <td className="px-4 py-4"><AuditDetails log={log} onOpen={onViewDetails} /></td>
+              <td className="px-4 py-2.5"><AuditAction log={log} /></td>
+              <td className="break-words px-4 py-2.5 text-copy">{humanize(log.entityAffected)}</td>
+              <td className="px-4 py-1 text-right"><AuditDetails log={log} onOpen={onViewDetails} /></td>
             </tr>)}
           </tbody>
         </table>
       </div>
-    </div>
+    </section>
   )
+}
+
+function AuditToneBadge({ tone, children }) {
+  const { label, icon, style } = auditTones[tone]
+  return <span title={children ? label : undefined} className={`inline-flex max-w-full items-start gap-1.5 rounded-md border px-2 py-1 text-xs font-semibold leading-4 ${style}`}>
+    <Icon name={icon} className="size-4 shrink-0" />
+    {children && <span className="sr-only">{label} action </span>}
+    <span className="min-w-0 break-words">{children ?? label}</span>
+  </span>
 }
 
 function AuditAction({ log }) {
   return <div>
-    <p className="break-words font-bold text-ink">{auditActionLabel(log.action)}</p>
+    <AuditToneBadge tone={auditActionTone(log)}>{auditActionLabel(log.action)}</AuditToneBadge>
     {log.action === auditFlagAction && <p className="mt-1 break-words text-sm text-muted-copy">
       {log.details?.distributionTitle} · {log.flagReview ? auditReviewLabel(log.flagReview.details?.outcome) : 'Needs review'}
     </p>}
@@ -660,7 +732,7 @@ function auditActor(log) {
 }
 
 function AuditDetails({ log, onOpen }) {
-  return <button type="button" onClick={() => onOpen(log)} className="inline-flex min-h-11 items-center gap-2 whitespace-nowrap rounded-lg pr-2 text-xs font-bold text-brand-blue transition-colors hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue">View details<Icon name="chevronRight" className="size-3.5" strokeWidth={2.2} /></button>
+  return <button type="button" onClick={() => onOpen(log)} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-brand-blue transition-colors hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue">View details<Icon name="chevronRight" className="size-3.5 shrink-0" strokeWidth={2.2} /></button>
 }
 
 const auditUuid = /\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/i
@@ -737,7 +809,8 @@ function AuditDetailDialog({ log, canReview, onClose, onNavigate, onSaveReview }
       <div className="p-5 sm:p-7">
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 id="audit-detail-title" className="text-2xl font-extrabold text-ink">{auditActionLabel(log.action)}</h2>
+            <AuditToneBadge tone={auditActionTone(log)} />
+            <h2 id="audit-detail-title" className="mt-2 text-2xl font-extrabold text-ink">{auditActionLabel(log.action)}</h2>
             <p className="mt-2 break-words text-sm leading-6 text-muted-copy">{auditActor(log)}{log.user?.employeeId ? ` (${log.user.employeeId})` : ''} · {formatDate(log.createdAt)}</p>
           </div>
           <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close audit record" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button>
