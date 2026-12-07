@@ -12,6 +12,7 @@ import { auditDocument, formatReportMoney, reportCoverage, reportDefinition, rep
 import {
   getAuthErrorMessage,
   isSessionExpiredError,
+  recordAuditFlagReview,
   requestAuditLogs,
   requestDistribution,
   requestDistributionCsv,
@@ -23,6 +24,21 @@ const authorizedRoles = new Set(['SYSTEM_ADMIN', 'DSWD_STAFF'])
 const numberFormatter = new Intl.NumberFormat('en-PH')
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const auditCheckTime = new Intl.DateTimeFormat('en-PH', { timeStyle: 'medium', timeZone: 'Asia/Manila' })
+const auditFlagAction = 'AUDIT_ALLOCATION_CANCELLATIONS_FLAGGED'
+const auditCommonActions = {
+  STAFF_LOGIN: 'Staff sign-in',
+  BENEFICIARY_CREATED: 'Beneficiary added',
+  BENEFICIARY_UPDATED: 'Beneficiary edited',
+  ENROLLMENT_APPROVED: 'Enrollment approved',
+  PROGRAM_UPDATED: 'Program edited',
+  PROGRAM_FUNDING_ADDED: 'Program funding added',
+  DISTRIBUTION_ALLOCATION_CREATED: 'Allocation added',
+  DISTRIBUTION_ALLOCATION_CANCELLED: 'Allocation cancelled',
+  PHYSICAL_ASSISTANCE_RELEASED: 'Assistance released',
+  [auditFlagAction]: 'Repeated allocation cancellations',
+  AUDIT_FLAG_REVIEWED: 'Audit review recorded',
+}
+const auditActionLabel = action => auditCommonActions[action] ?? humanize(action)
 
 function OversightNavigation({ onNavigate, role }) {
   if (role !== 'SYSTEM_ADMIN') return null
@@ -393,9 +409,19 @@ function Pagination({ pagination, onPage, disabled = false }) {
   return <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-white px-5 py-3"><p className="text-xs font-semibold text-muted-copy">Page {pagination.page} of {totalPages} · {numberFormatter.format(pagination.total)} records</p><div className="flex gap-2"><button type="button" disabled={disabled || pagination.page <= 1} onClick={() => onPage(pagination.page - 1)} className="min-h-11 cursor-pointer rounded-lg border border-line px-4 text-sm font-bold text-copy disabled:cursor-not-allowed disabled:opacity-50">Previous</button><button type="button" disabled={disabled || pagination.page >= totalPages} onClick={() => onPage(pagination.page + 1)} className="min-h-11 cursor-pointer rounded-lg border border-line px-4 text-sm font-bold text-copy disabled:cursor-not-allowed disabled:opacity-50">Next</button></div></div>
 }
 
-function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
-  const emptyFilters = { action: '', entityAffected: '', dateFrom: '', dateTo: '' }
-  const [draft, setDraft] = useState(() => ({ ...emptyFilters, entityAffected: new URLSearchParams(window.location.search).get('entity') || '' }))
+function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search }) {
+  const params = new URLSearchParams(search)
+  const flagsOnly = params.get('view') === 'flags'
+  const emptyFilters = { action: flagsOnly ? auditFlagAction : '', staffSearch: '', beneficiarySearch: '', distributionSearch: '', entityAffected: '', dateFrom: '', dateTo: '' }
+  const [draft, setDraft] = useState(() => ({
+    ...emptyFilters,
+    action: flagsOnly ? auditFlagAction : params.get('action') || '',
+    beneficiarySearch: params.get('beneficiary') || '',
+    distributionSearch: params.get('distribution') || '',
+    entityAffected: params.get('entity') || '',
+    dateFrom: params.get('dateFrom') || '',
+    dateTo: params.get('dateTo') || '',
+  }))
   const [filters, setFilters] = useState(draft)
   const [page, setPage] = useState(1)
   const [data, setData] = useState(null)
@@ -422,6 +448,10 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
         const result = await requestAuditLogs(session.accessToken, { ...auditFilters(filters), page, pageSize: 15 })
         if (!active) return
         setData(result)
+        setSelectedLog(current => {
+          if (!current || current.flagReview) return current
+          return result.auditLogs.find(log => log.auditId === current.auditId) ?? current
+        })
         setError('')
         setRefreshError(false)
         setLastCheckedAt(new Date())
@@ -497,9 +527,29 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
     } finally { if (serial === exportSerial.current) setIsDownloadingPdf(false) }
   }
 
+  async function saveFlagReview(auditId, outcome, notes) {
+    try {
+      const flagReview = await recordAuditFlagReview(session.accessToken, auditId, outcome, notes)
+      setSelectedLog(current => current?.auditId === auditId ? { ...current, flagReview } : current)
+      setData(current => current && {
+        ...current,
+        auditLogs: current.auditLogs.map(log => log.auditId === auditId ? { ...log, flagReview } : log),
+      })
+    } catch (issue) {
+      if (isSessionExpiredError(issue)) onSessionExpired()
+      throw issue
+    }
+  }
+
   const logs = data?.auditLogs ?? []
-  const pageSystemActions = logs.filter((log) => log.actorType === 'SYSTEM').length
-  const pageReportActions = logs.filter((log) => log.entityAffected === 'REPORT').length
+  const reviewedOnPage = logs.filter(log => log.flagReview).length
+  const summary = [
+    ['Matching records', data?.pagination.total ?? 0],
+    ...(flagsOnly
+      ? [['Needs review on page', logs.length - reviewedOnPage], ['Reviewed on page', reviewedOnPage]]
+      : [['System actions on page', logs.filter(log => log.actorType === 'SYSTEM').length],
+        ['Report actions on page', logs.filter(log => log.entityAffected === 'REPORT').length]]),
+  ]
 
   return (
     <DashboardShell breadcrumbs={['Operations', 'Oversight', 'Audit logs']} currentPath="/audit-logs" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Audit logs" user={session.user}>
@@ -507,8 +557,29 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
       <header className="ga-page-header flex flex-wrap items-start justify-between gap-4 border-b border-line pb-6"><div><h1 className="ga-page-title"><Icon name="audit" className="size-6" />Audit logs</h1><p className="ga-page-copy">Review staff and system actions, inspect recorded details, and export the applied coverage.</p></div><button type="button" onClick={exportPdf} disabled={isLoading || isDownloadingPdf || Boolean(error) || !data} className="ga-btn-primary"><Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download PDF'}</button></header>
       <OversightNavigation onNavigate={onNavigate} role={session.user.role} />
 
+      <nav className="mt-5 flex flex-wrap gap-2" aria-label="Audit views">
+        {[['/audit-logs', 'Activity', !flagsOnly], ['/audit-logs?view=flags', 'Review flags', flagsOnly]].map(([href, label, selectedView]) => (
+          <a key={href} href={href} className={selectedView ? 'ga-btn-primary' : 'ga-btn-secondary'} aria-current={selectedView ? 'page' : undefined} onClick={event => {
+            event.preventDefault()
+            onNavigate(href)
+          }}>{label}</a>
+        ))}
+      </nav>
+      {flagsOnly && <p className="mt-3 text-sm text-muted-copy">Three allocation cancellations in the same distribution on one Philippine calendar day create a flag for review.</p>}
+
       <form onSubmit={applyFilters} className="ga-card mt-6 p-5 sm:p-6" aria-label="Audit log filters">
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5"><div><label htmlFor="audit-action" className="ga-label">Action</label><input id="audit-action" value={draft.action} onChange={(event) => setDraft((current) => ({ ...current, action: event.target.value }))} placeholder="e.g. STAFF_LOGIN" className="ga-input mt-2 uppercase placeholder:normal-case" /></div><div><label htmlFor="audit-entity" className="ga-label">Entity</label><input id="audit-entity" value={draft.entityAffected} onChange={(event) => setDraft((current) => ({ ...current, entityAffected: event.target.value }))} placeholder="e.g. REPORT" className="ga-input mt-2 uppercase placeholder:normal-case" /></div><div><label htmlFor="audit-date-from" className="ga-label">Date from</label><input id="audit-date-from" type="date" value={draft.dateFrom} onChange={(event) => setDraft((current) => ({ ...current, dateFrom: event.target.value }))} className="ga-input mt-2" /></div><div><label htmlFor="audit-date-to" className="ga-label">Date to</label><input id="audit-date-to" type="date" value={draft.dateTo} onChange={(event) => setDraft((current) => ({ ...current, dateTo: event.target.value }))} className="ga-input mt-2" /></div><div className="flex gap-2 self-end"><button type="submit" className="ga-btn-primary flex-1">Apply</button><button type="button" onClick={clearFilters} className="ga-btn-secondary flex-1">Reset</button></div></div>
+        <div className="mb-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {!flagsOnly && <>
+            <AuditSearchInput label="Staff member" name="staffSearch" placeholder="Name or staff ID" draft={draft} setDraft={setDraft} />
+            <AuditSearchInput label="Beneficiary" name="beneficiarySearch" placeholder="Name or beneficiary ID" draft={draft} setDraft={setDraft} />
+          </>}
+          <AuditSearchInput label="Distribution" name="distributionSearch" placeholder="Event title or distribution ID" draft={draft} setDraft={setDraft} />
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">{!flagsOnly && <div>
+          <label htmlFor="audit-action" className="ga-label">Action</label>
+          <input id="audit-action" list="audit-action-options" value={draft.action} onChange={(event) => setDraft((current) => ({ ...current, action: event.target.value }))} placeholder="Choose an action or enter its code" maxLength={100} className="ga-input mt-2" />
+          <datalist id="audit-action-options">{Object.entries(auditCommonActions).map(([code, label]) => <option key={code} value={code}>{label}</option>)}</datalist>
+        </div>}<div><label htmlFor="audit-entity" className="ga-label">Entity</label><input id="audit-entity" value={draft.entityAffected} onChange={(event) => setDraft((current) => ({ ...current, entityAffected: event.target.value }))} placeholder="e.g. REPORT" className="ga-input mt-2 uppercase placeholder:normal-case" /></div><div><label htmlFor="audit-date-from" className="ga-label">Date from</label><input id="audit-date-from" type="date" value={draft.dateFrom} onChange={(event) => setDraft((current) => ({ ...current, dateFrom: event.target.value }))} className="ga-input mt-2" /></div><div><label htmlFor="audit-date-to" className="ga-label">Date to</label><input id="audit-date-to" type="date" value={draft.dateTo} onChange={(event) => setDraft((current) => ({ ...current, dateTo: event.target.value }))} className="ga-input mt-2" /></div><div className="flex gap-2 self-end"><button type="submit" className="ga-btn-primary flex-1">Apply</button><button type="button" onClick={clearFilters} className="ga-btn-secondary flex-1">Reset</button></div></div>
         {filterError && <p role="alert" className="mt-3 text-sm text-brand-red">{filterError}</p>}
         <p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-muted-copy">Download PDF includes every record matching the applied filters. Apply draft filter changes before exporting them.</p>
       </form>
@@ -516,24 +587,34 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
       {!isLoading && !error && lastCheckedAt && <p className="mt-4 text-sm text-muted-copy">{refreshError ? 'Refresh unavailable. Last checked at ' : 'Live refresh on. Last checked at '}{auditCheckTime.format(lastCheckedAt)} PHT</p>}
 
       {isLoading ? <ReportSkeleton /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-5" role="alert"><h2 className="font-extrabold text-ink">Audit logs could not be loaded</h2><p className="mt-2 text-sm leading-6 text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setFilters({ ...filters }) }} className="ga-btn-primary mt-4">Try again</button></section> : <>
-        <section className="mt-6 grid gap-4 sm:grid-cols-3" aria-label="Audit log summary"><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Matching records</p><p className="mt-3 text-3xl font-black text-ink">{numberFormatter.format(data.pagination.total)}</p></article><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">System actions on page</p><p className="mt-3 text-3xl font-black text-brand-blue">{pageSystemActions}</p></article><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Report actions on page</p><p className="mt-3 text-3xl font-black text-brand-green">{pageReportActions}</p></article></section>
-        <AuditTable logs={logs} onViewDetails={setSelectedLog} />
+        <section className="mt-6 grid gap-4 sm:grid-cols-3" aria-label="Audit log summary">
+          {summary.map(([label, count]) => <article key={label} className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">{label}</p><p className="mt-3 text-3xl font-black text-ink">{numberFormatter.format(count)}</p></article>)}
+        </section>
+        <AuditTable logs={logs} flagsOnly={flagsOnly} onViewDetails={setSelectedLog} />
         <Pagination pagination={data.pagination} disabled={isDownloadingPdf} onPage={(nextPage) => { setIsLoading(true); setPage(nextPage) }} />
       </>}
-      {selectedLog && <AuditDetailDialog log={selectedLog} onClose={() => setSelectedLog(null)} />}
+      {selectedLog && <AuditDetailDialog key={selectedLog.auditId} log={selectedLog} canReview={session.user.role === 'SYSTEM_ADMIN'}
+        onNavigate={onNavigate} onSaveReview={saveFlagReview} onClose={() => setSelectedLog(null)} />}
       </div>
     </DashboardShell>
   )
 }
 
-function AuditTable({ logs, onViewDetails }) {
-  if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title="No audit records found"><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
+function AuditSearchInput({ label, name, placeholder, draft, setDraft }) {
+  return <div><label htmlFor={`audit-${name}`} className="ga-label">{label}</label>
+    <input id={`audit-${name}`} value={draft[name]} onChange={event => setDraft(current => ({ ...current, [name]: event.target.value }))}
+      placeholder={placeholder} maxLength={100} className="ga-input mt-2" />
+  </div>
+}
+
+function AuditTable({ logs, flagsOnly, onViewDetails }) {
+  if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title={flagsOnly ? 'No review flags found' : 'No audit records found'}><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
 
   return (
     <div className="ga-card mt-5 overflow-hidden">
       <ul className="divide-y divide-line md:hidden" aria-label="Audit log records">
         {logs.map((log) => <li key={log.auditId} className="p-5">
-          <p className="break-words font-bold text-ink">{humanize(log.action)}</p>
+          <AuditAction log={log} />
           <p className="mt-1 text-sm leading-6 text-copy">{auditActor(log)} · {formatDate(log.createdAt)}</p>
           <p className="mt-1 text-xs text-muted-copy">{humanize(log.entityAffected)}</p>
           <AuditDetails log={log} onOpen={onViewDetails} />
@@ -552,7 +633,7 @@ function AuditTable({ logs, onViewDetails }) {
                 <p className="break-words font-bold text-ink">{auditActor(log)}</p>
                 {log.user?.employeeId && <p className="mt-1 text-xs text-muted-copy">{log.user.employeeId}</p>}
               </td>
-              <td className="px-4 py-4 font-semibold text-copy">{humanize(log.action)}</td>
+              <td className="px-4 py-4"><AuditAction log={log} /></td>
               <td className="px-4 py-4 text-copy">{humanize(log.entityAffected)}</td>
               <td className="px-4 py-4"><AuditDetails log={log} onOpen={onViewDetails} /></td>
             </tr>)}
@@ -562,6 +643,17 @@ function AuditTable({ logs, onViewDetails }) {
     </div>
   )
 }
+
+function AuditAction({ log }) {
+  return <div>
+    <p className="break-words font-bold text-ink">{auditActionLabel(log.action)}</p>
+    {log.action === auditFlagAction && <p className="mt-1 break-words text-sm text-muted-copy">
+      {log.details?.distributionTitle} · {log.flagReview ? auditReviewLabel(log.flagReview.details?.outcome) : 'Needs review'}
+    </p>}
+  </div>
+}
+
+const auditReviewLabel = outcome => outcome === 'CLEARED' ? 'Cleared' : 'Follow-up required'
 
 function auditActor(log) {
   return log.user?.fullName ?? humanize(log.actorType)
@@ -584,6 +676,8 @@ const auditFieldLabels = new Map([
   ['barangayId', 'Barangay assignment'],
   ['beneficiaryName', 'Beneficiary'],
   ['reason', 'Reason'],
+  ['distributionTitle', 'Distribution'],
+  ['cancellationCount', 'Cancellations when flagged'],
 ])
 
 function humanizeAuditKey(key) {
@@ -632,7 +726,7 @@ function formatAuditField(key, value) {
   return value
 }
 
-function AuditDetailDialog({ log, onClose }) {
+function AuditDetailDialog({ log, canReview, onClose, onNavigate, onSaveReview }) {
   const dialogRef = useRef(null)
   const { summary, technical } = auditFields(log)
   const changes = Array.isArray(log.details?.changes) ? log.details.changes : []
@@ -643,7 +737,7 @@ function AuditDetailDialog({ log, onClose }) {
       <div className="p-5 sm:p-7">
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 id="audit-detail-title" className="text-2xl font-extrabold text-ink">{humanize(log.action)}</h2>
+            <h2 id="audit-detail-title" className="text-2xl font-extrabold text-ink">{auditActionLabel(log.action)}</h2>
             <p className="mt-2 break-words text-sm leading-6 text-muted-copy">{auditActor(log)}{log.user?.employeeId ? ` (${log.user.employeeId})` : ''} · {formatDate(log.createdAt)}</p>
           </div>
           <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close audit record" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button>
@@ -653,6 +747,8 @@ function AuditDetailDialog({ log, onClose }) {
           <AuditDetail label="Entity" value={humanize(log.entityAffected)} />
           {summary.map(([label, value], index) => <AuditDetail key={index} label={label} value={value} />)}
         </dl>
+
+        {log.action === auditFlagAction && <AuditFlagReview log={log} canReview={canReview} onNavigate={onNavigate} onSaveReview={onSaveReview} />}
 
         {changes.length > 0 && <section className="mt-5" aria-labelledby="audit-changes-heading">
           <h3 id="audit-changes-heading" className="font-extrabold text-ink">What changed</h3>
@@ -679,6 +775,63 @@ function AuditDetailDialog({ log, onClose }) {
         </details>}
       </div>
     </dialog>
+  )
+}
+
+function AuditFlagReview({ log, canReview, onNavigate, onSaveReview }) {
+  const [outcome, setOutcome] = useState('')
+  const [notes, setNotes] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const review = log.flagReview
+  const activityPath = `/audit-logs?${new URLSearchParams({
+    distribution: log.recordId, action: 'DISTRIBUTION_ALLOCATION_CANCELLED',
+    dateFrom: log.details.date, dateTo: log.details.date,
+  })}`
+
+  async function submit(event) {
+    event.preventDefault()
+    if (saving || !outcome || notes.trim().length < 5) return
+    setSaving(true)
+    setError('')
+    try {
+      await onSaveReview(log.auditId, outcome, notes.trim())
+    } catch (issue) {
+      setError(getAuthErrorMessage(issue))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <section className="mt-5 rounded-xl border border-line p-4" aria-labelledby="audit-flag-review-heading">
+      <h3 id="audit-flag-review-heading" className="font-extrabold text-ink">Review outcome</h3>
+      <a href={activityPath} onClick={event => { event.preventDefault(); onNavigate(activityPath) }} className="ga-admin-link min-h-11">View related cancellations<Icon name="arrowRight" className="size-4" /></a>
+      {review ? <dl className="divide-y divide-line">
+        <AuditDetail label="Outcome" value={auditReviewLabel(review.details?.outcome)} />
+        <AuditDetail label="Reviewed by" value={`${auditActor(review)} · ${formatDate(review.createdAt)}`} />
+        <AuditDetail label="Review notes" value={review.details?.notes ?? ''} />
+      </dl> : canReview ? (
+        <form onSubmit={submit} className="mt-2 space-y-3">
+          <div>
+            <label htmlFor="audit-review-outcome" className="ga-label">Decision</label>
+            <select id="audit-review-outcome" value={outcome} disabled={saving} onChange={event => setOutcome(event.target.value)} required className="ga-input mt-2">
+              <option value="">Select a decision</option>
+              <option value="CLEARED">Cleared</option>
+              <option value="FOLLOW_UP_REQUIRED">Follow-up required</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="audit-review-notes" className="ga-label">Review notes</label>
+            <textarea id="audit-review-notes" value={notes} disabled={saving} onChange={event => setNotes(event.target.value)} required minLength={5} maxLength={500} rows={3}
+              className="ga-input mt-2 min-h-24 resize-y py-3" aria-describedby="audit-review-notes-help" />
+            <p id="audit-review-notes-help" className="mt-1 text-xs text-muted-copy">Record the decision and supporting reason. The saved review becomes part of the audit trail.</p>
+          </div>
+          {error && <p role="alert" className="text-sm text-brand-red">{error}</p>}
+          <button type="submit" className="ga-btn-primary" disabled={saving || !outcome || notes.trim().length < 5}>{saving ? <LoadingLabel>Saving review...</LoadingLabel> : 'Save review'}</button>
+        </form>
+      ) : <p className="text-sm text-muted-copy">Awaiting System Administrator review.</p>}
+    </section>
   )
 }
 

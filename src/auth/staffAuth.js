@@ -666,6 +666,12 @@ export async function requestAuditLogs(token, filters = {}) {
   return data
 }
 
+export async function recordAuditFlagReview(token, auditId, outcome, notes) {
+  const data = await requestJson(`/audit-logs/${encodeURIComponent(auditId)}/review`, { token, body: { outcome, notes } })
+  if (data?.review?.recordId !== auditId) throw new Error('The server did not confirm the review. Refresh the flag before retrying.')
+  return data.review
+}
+
 export async function requestReportSnapshot(token, scope, { explain = false } = {}) {
   const coverage = Object.fromEntries(Object.entries(scope).filter(([, value]) => value !== '' && value != null))
   const data = await requestJson(explain ? '/reports/explain' : `/reports/snapshot${queryString(coverage)}`, {

@@ -257,10 +257,19 @@ export function reportDocument(snapshot, user) {
 export function auditDocument(exported, filters, user) {
   return {
     title: 'Audit logs', kind: 'AUDIT', generatedAt: exported.generatedAt,
-    metadata: [['Action', filters.action || 'All actions'], ['Entity', filters.entityAffected || 'All entities'], ['Date coverage', `${filters.dateFrom || 'Start of records'} to ${filters.dateTo || 'Latest records'}`], ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(exported.generatedAt)]],
+    metadata: [['Action', filters.action || 'All actions'], ['Entity', filters.entityAffected || 'All entities'],
+      ...[['Staff member', filters.staffSearch], ['Beneficiary', filters.beneficiarySearch], ['Distribution', filters.distributionSearch]].filter(([, value]) => value),
+      ['Date coverage', `${filters.dateFrom || 'Start of records'} to ${filters.dateTo || 'Latest records'}`], ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(exported.generatedAt)]],
     sections: [
       { title: 'Executive summary', metrics: [['Matching audit records', formatReportNumber(exported.total)], ['System actions', formatReportNumber(exported.auditLogs.filter(log => log.actorType === 'SYSTEM').length)], ['Report actions', formatReportNumber(exported.auditLogs.filter(log => log.entityAffected === 'REPORT').length)]], description: 'Every record matching the applied filters is included. Detail fields use the server\'s existing privacy masking.' },
-      { title: 'Audit records', rows: exported.auditLogs, columns: [['Recorded', row => formatReportDate(row.createdAt)], ['Actor / staff ID', row => `${row.user?.fullName ?? humanizeReportValue(row.actorType)}\n${row.user?.employeeId ?? row.actorType}`], ['Action', row => humanizeReportValue(row.action)], ['Entity', row => text(row.entityAffected)], ['Record', row => text(row.recordId)], ['Recorded details', row => row.details == null ? 'No additional details' : JSON.stringify(row.details, null, 2)]], widths: [29, 38, 43, 24, 40, 95] },
+      { title: 'Audit records', rows: exported.auditLogs, columns: [['Recorded', row => formatReportDate(row.createdAt)], ['Actor / staff ID', row => `${row.user?.fullName ?? humanizeReportValue(row.actorType)}\n${row.user?.employeeId ?? row.actorType}`], ['Action', row => humanizeReportValue(row.action)], ['Entity', row => text(row.entityAffected)], ['Record', row => text(row.recordId)], ['Recorded details', row => {
+        const review = row.flagReview
+        const details = review ? {
+          ...row.details,
+          review: { outcome: review.details.outcome, notes: review.details.notes, reviewer: review.user?.fullName ?? review.actorType, recordedAt: review.createdAt },
+        } : row.details
+        return details == null ? 'No additional details' : JSON.stringify(details, null, 2)
+      }]], widths: [29, 38, 43, 24, 40, 95] },
     ],
     disclaimer: 'Sanitized staff audit records for authorized review. Use COA-certified records where certification is required.',
   }
