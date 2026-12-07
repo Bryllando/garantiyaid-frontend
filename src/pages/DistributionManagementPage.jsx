@@ -17,6 +17,7 @@ import { distributionSetupState, distributionTimeSlots, distributionWindowEnded,
 import { verificationLabels, eventVerificationLabel } from '../utils/claimVerification.js'
 import {
   cancelDistribution,
+  cancelDistributionAllocation,
   createDistribution,
   createDistributionAllocations,
   generateDistributionSchedules,
@@ -356,6 +357,60 @@ function QueuePreview({ schedules }) {
   )
 }
 
+function SavedAllocations({ initialPage, token, distribution, busy, onSessionExpired, onCancelAllocation }) {
+  const [page, setPage] = useState(1)
+  const [result, setResult] = useState(null)
+  const [error, setError] = useState('')
+  const shown = page === 1 ? initialPage : result?.pagination.page === page ? result : null
+  const totalPages = initialPage.pagination.totalPages
+
+  useEffect(() => {
+    if (page === 1) return
+    let active = true
+    requestDistributionAllocations(token, distribution.distributionId, { page, pageSize: initialPage.pagination.pageSize })
+      .then(data => { if (active) setResult(data) })
+      .catch(issue => {
+        if (!active) return
+        if (isSessionExpiredError(issue)) onSessionExpired()
+        else setError(getAuthErrorMessage(issue))
+      })
+    return () => { active = false }
+  }, [distribution.distributionId, initialPage.pagination.pageSize, onSessionExpired, page, token])
+
+  function changePage(nextPage) {
+    setError('')
+    setResult(null)
+    setPage(nextPage)
+  }
+
+  return (
+    <section className="border-t border-line px-5 py-5" aria-labelledby="saved-distribution-allocations">
+      <h3 id="saved-distribution-allocations" className="font-extrabold text-ink">Saved allocations</h3>
+      <p className="mt-1 text-sm text-muted-copy">Review the beneficiaries assigned to this event and correct an assignment before opening.</p>
+      {error ? <p role="alert" className="mt-4 text-sm text-brand-red">{error}</p> : !shown ? <p role="status" className="mt-4 text-sm text-muted-copy"><LoadingLabel>Loading allocations...</LoadingLabel></p> : (
+        <ul className="mt-4 divide-y divide-line rounded-xl border border-line">
+          {shown.allocations.map(allocation => (
+            <li key={allocation.allocationId} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <p className="break-words font-bold text-ink">{fullName(allocation.beneficiary)}</p>
+                <p className="mt-1 text-sm text-muted-copy">{humanize(allocation.allocationStatus)}{distribution.deliveryMode !== 'PHYSICAL_GOODS' && ` · ${moneyFormatter.format(Number(allocation.amount))}`}</p>
+              </div>
+              {allocation.allocationStatus === 'ALLOCATED' && <button type="button" className="ga-btn-secondary text-brand-red" disabled={busy} aria-label={`Cancel allocation for ${fullName(allocation.beneficiary)}`} onClick={() => onCancelAllocation(allocation)}>Cancel allocation</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {totalPages > 1 && <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-muted-copy">Page {page} of {totalPages}</p>
+        <div className="flex gap-2">
+          <button type="button" className="ga-btn-secondary" disabled={busy || page === 1} onClick={() => changePage(page - 1)}>Previous allocations</button>
+          <button type="button" className="ga-btn-secondary" disabled={busy || page >= totalPages} onClick={() => changePage(page + 1)}>Next allocations</button>
+        </div>
+      </div>}
+    </section>
+  )
+}
+
 function DistributionManagementPage({ session, onLogout, onNavigate, onSessionExpired }) {
   const [catalogs, setCatalogs] = useState({ programs: [], barangays: [] })
   const [initialProgramId] = useState(() => new URLSearchParams(window.location.search).get('program') || '')
@@ -451,7 +506,7 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     requestDistribution(session.accessToken, selectedId).then(async (distribution) => {
       const [slots, allocations, schedules, qrTokens, eligible, qrEligible] = await Promise.all([
         requestDistributionSlots(session.accessToken, selectedId),
-        requestDistributionAllocations(session.accessToken, selectedId),
+        requestDistributionAllocations(session.accessToken, selectedId, { pageSize: 10 }),
         requestDistributionSchedules(session.accessToken, selectedId),
         requestDistributionQrTokens(session.accessToken, selectedId),
         distribution.status === 'DRAFT' ? requestEligibleDistributionEnrollments(session.accessToken, selectedId) : Promise.resolve(emptyDetail.eligible),
@@ -552,7 +607,17 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
     setReload((value) => value + 1)
     toast.success('Distribution event closed. Records are preserved.')
   }
-  async function confirmAction() {
+  async function confirmAction(reason) {
+    if (confirmation.kind === 'cancel-allocation') {
+      const { allocation } = confirmation
+      await runAction('cancel-allocation', async () => {
+        await cancelDistributionAllocation(session.accessToken, allocation.distributionId, allocation.allocationId, reason)
+        linkedStageRef.current = 'beneficiaries'
+      }, 'Allocation cancelled and recorded in Audit logs.')
+      setConfirmation(null)
+      return
+    }
+
     if (confirmation.kind === 'cancel') {
       const cancelled = await runAction('cancel', () => cancelDistribution(session.accessToken, selectedId), 'Distribution event cancelled.')
       returnToEventRegister(cancelled)
@@ -679,6 +744,18 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
                 </div>}
                 {selected.status === 'DRAFT' && !canAllocate ? <LockedStage>Open program settings above to review the program before allocating beneficiaries.</LockedStage> : !slotCount ? <LockedStage>Complete the service-session plan before allocating beneficiaries.</LockedStage> : selected.status !== 'DRAFT' ? <div className="p-5 sm:p-6"><div className="rounded-xl border border-line bg-slate-50 p-5"><p className="text-3xl font-black tabular-nums text-ink">{activeAllocations}</p><p className="mt-1 text-sm font-bold text-copy">assigned beneficiaries, including completed claims</p><p className="mt-2 text-xs leading-5 text-muted-copy">Allocations are frozen because this event is {selected.status.toLowerCase()}.</p></div></div> : eligibleRows.length === 0 ? <div className="p-7 text-center"><span className="mx-auto grid size-11 place-items-center rounded-xl bg-info-soft text-brand-blue"><Icon name="beneficiaries" /></span><p className="mt-4 font-extrabold text-ink">{approvedInBarangay === 0 ? `No approved ${selected.program.programCode} enrollments in ${selected.barangay.barangayName}` : 'No unassigned enrollments for this event'}</p><p className="mt-1 text-sm leading-6 text-muted-copy">{approvedInBarangay === 0 ? 'Each beneficiary needs an approved enrollment for this program and a record in this barangay.' : 'Check existing allocations and the sitios or puroks covered by the event’s service sessions.'}</p></div> : <><div className="flex flex-col gap-2 border-y border-line bg-slate-50 px-5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between"><p><strong className="text-ink">{remainingCapacity}</strong> of {capacity} queue places remain</p><p className="font-semibold text-copy">{activeAllocations} already allocated · {detail.eligible.allocationAmount ? `${moneyFormatter.format(Number(detail.eligible.allocationAmount))} each` : 'Grant amount unavailable'}</p></div><div className="max-h-[26rem] overflow-y-auto"><div className="divide-y divide-line sm:hidden">{eligibleRows.map((enrollment) => <label key={enrollment.enrollmentId} className="flex min-h-16 items-center gap-3 px-4 py-3"><input type="checkbox" aria-label={`Select ${fullName(enrollment.beneficiary)}`} disabled={!selectedEnrollmentIds.includes(enrollment.enrollmentId) && selectedEnrollmentIds.length >= remainingCapacity} checked={selectedEnrollmentIds.includes(enrollment.enrollmentId)} onChange={(event) => setSelectedEnrollmentIds((current) => event.target.checked ? [...current, enrollment.enrollmentId] : current.filter((id) => id !== enrollment.enrollmentId))} className="size-5 shrink-0 accent-brand-blue" /><span className="min-w-0"><span className="block truncate text-sm font-bold text-ink">{fullName(enrollment.beneficiary)}</span><span className="mt-1 block text-xs text-muted-copy">{enrollment.beneficiary.sitioPurok ?? 'Sitio/Purok not recorded'}</span></span></label>)}</div><table className="hidden w-full text-left text-sm sm:table"><thead className="sticky top-0 bg-slate-50 text-xs uppercase tracking-[0.08em] text-muted-copy"><tr><th className="w-12 px-4 py-3"><input type="checkbox" aria-label="Select available approved enrollments" disabled={remainingCapacity === 0} checked={selectedEnrollmentIds.length > 0 && selectedEnrollmentIds.length === Math.min(eligibleRows.length, remainingCapacity)} onChange={(event) => setSelectedEnrollmentIds(event.target.checked ? eligibleRows.slice(0, remainingCapacity).map((row) => row.enrollmentId) : [])} className="size-4 accent-brand-blue" /></th><th className="px-4 py-3">Beneficiary</th><th className="px-4 py-3">Sitio / Purok</th></tr></thead><tbody className="divide-y divide-line">{eligibleRows.map((enrollment) => <tr key={enrollment.enrollmentId} className="hover:bg-slate-50"><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${fullName(enrollment.beneficiary)}`} disabled={!selectedEnrollmentIds.includes(enrollment.enrollmentId) && selectedEnrollmentIds.length >= remainingCapacity} checked={selectedEnrollmentIds.includes(enrollment.enrollmentId)} onChange={(event) => setSelectedEnrollmentIds((current) => event.target.checked ? [...current, enrollment.enrollmentId] : current.filter((id) => id !== enrollment.enrollmentId))} className="size-4 accent-brand-blue" /></td><td className="px-4 py-3 font-bold text-ink">{fullName(enrollment.beneficiary)}</td><td className="px-4 py-3 text-muted-copy">{enrollment.beneficiary.sitioPurok ?? 'Not recorded'}</td></tr>)}</tbody></table></div><div className="flex flex-col gap-3 border-t border-line p-5 sm:flex-row sm:items-center sm:justify-between"><p className="text-sm text-muted-copy"><strong className="text-ink">{selectedEnrollmentIds.length}</strong> selected for allocation</p><button type="button" disabled={!selectedEnrollmentIds.length || actionBusy === 'allocations'} onClick={allocate} className="ga-btn-primary">{actionBusy === 'allocations' ? <LoadingLabel>Allocating...</LoadingLabel> : `Allocate ${selectedEnrollmentIds.length || ''} ${selectedEnrollmentIds.length === 1 ? 'beneficiary' : 'beneficiaries'}`}</button></div></>}</>}
 
+              {activeStage === 'beneficiaries' && selected.status === 'DRAFT' && detail.allocations.pagination?.total > 0 && (
+                <SavedAllocations key={selectedId} initialPage={detail.allocations} token={session.accessToken} distribution={selected}
+                  busy={Boolean(actionBusy)} onSessionExpired={onSessionExpired} onCancelAllocation={(allocation) => {
+                    setActionFeedback(null)
+                    setConfirmation({
+                      kind: 'cancel-allocation', allocation, destructive: true, actionLabel: 'Cancel allocation',
+                      title: `Cancel allocation for ${fullName(allocation.beneficiary)}?`,
+                      description: 'This removes the assignment from the draft event and cancels any active appointment. The reason is kept in the audit trail. Use an operational reason without personal identifiers.',
+                    })
+                  }} />
+              )}
+
               {activeStage === 'queue' && <>
                 <StageHeader label="Step 3 of 4" icon="queue" title="Build the queue schedule" description="Place each allocated beneficiary into the earliest available slot that covers their service area, then review the resulting queue before opening the event." />
                 {!activeAllocations ? <LockedStage>Allocate at least one approved beneficiary before generating the queue.</LockedStage> : <div className="space-y-5 p-5 sm:p-6">
@@ -718,7 +795,10 @@ function DistributionManagementPage({ session, onLogout, onNavigate, onSessionEx
 
       {capacitySlot && <SlotCapacityDialog slot={capacitySlot} onSave={saveCapacity} onClose={() => setCapacitySlot(null)} />}
       {eventForm && <DistributionFormDialog packageOnly={eventForm.packageOnly} barangays={catalogs.barangays} distribution={eventForm.distribution} initialProgramId={eventForm.programId} programs={catalogs.programs} onClose={() => setEventForm(null)} onSave={saveEvent} />}
-      <ConfirmationDialog open={Boolean(confirmation)} title={confirmation?.title} description={confirmation?.description} actionLabel={confirmation?.actionLabel} destructive={confirmation?.destructive} onCancel={() => setConfirmation(null)} onConfirm={confirmAction} />
+      <ConfirmationDialog open={Boolean(confirmation)} title={confirmation?.title} description={confirmation?.description} actionLabel={confirmation?.actionLabel} destructive={confirmation?.destructive}
+        reasonLabel={confirmation?.kind === 'cancel-allocation' ? 'Cancellation reason' : undefined} reasonMaxLength={500}
+        error={confirmation?.kind === 'cancel-allocation' && actionFeedback?.tone === 'error' ? actionFeedback.message : undefined}
+        onCancel={() => setConfirmation(null)} onConfirm={confirmAction} />
       {rawTokens && <QrCredentialsDialog distribution={rawTokens.distribution} tokens={rawTokens.tokens} onClose={() => setRawTokens(null)} />}
     </DashboardShell>
   )

@@ -8,7 +8,7 @@ import { Icon } from '../components/ui/icon.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { OverviewEmptyState } from '../components/ui/overview.jsx'
-import { auditDocument, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
+import { auditDocument, formatReportMoney, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
 import {
   getAuthErrorMessage,
   isSessionExpiredError,
@@ -22,6 +22,7 @@ import {
 const authorizedRoles = new Set(['SYSTEM_ADMIN', 'DSWD_STAFF'])
 const numberFormatter = new Intl.NumberFormat('en-PH')
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
+const auditCheckTime = new Intl.DateTimeFormat('en-PH', { timeStyle: 'medium', timeZone: 'Asia/Manila' })
 
 function OversightNavigation({ onNavigate, role }) {
   if (role !== 'SYSTEM_ADMIN') return null
@@ -400,6 +401,8 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
   const [data, setData] = useState(null)
   const [error, setError] = useState('')
   const [isLoading, setIsLoading] = useState(true)
+  const [lastCheckedAt, setLastCheckedAt] = useState(null)
+  const [refreshError, setRefreshError] = useState(false)
   const [selectedLog, setSelectedLog] = useState(null)
   const [filterError, setFilterError] = useState('')
   const [pdfError, setPdfError] = useState('')
@@ -410,15 +413,45 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
 
   useEffect(() => {
     let active = true
-    requestAuditLogs(session.accessToken, { ...auditFilters(filters), page, pageSize: 15 })
-      .then((result) => { if (active) { setData(result); setError('') } })
-      .catch((requestError) => {
+    let pending = false
+
+    async function refresh(background = false) {
+      if (pending) return
+      pending = true
+      try {
+        const result = await requestAuditLogs(session.accessToken, { ...auditFilters(filters), page, pageSize: 15 })
+        if (!active) return
+        setData(result)
+        setError('')
+        setRefreshError(false)
+        setLastCheckedAt(new Date())
+      } catch (requestError) {
         if (!active) return
         if (isSessionExpiredError(requestError)) return onSessionExpired()
-        setError(getAuthErrorMessage(requestError))
-      })
-      .finally(() => { if (active) setIsLoading(false) })
-    return () => { active = false }
+        if (requestError.status === 401 || requestError.status === 403) {
+          setSelectedLog(null)
+          setData(null)
+          setLastCheckedAt(null)
+          setError(getAuthErrorMessage(requestError))
+        } else if (background) setRefreshError(true)
+        else setError(getAuthErrorMessage(requestError))
+      } finally {
+        pending = false
+        if (active) setIsLoading(false)
+      }
+    }
+
+    const checkForUpdates = () => {
+      if (document.visibilityState === 'visible') void refresh(true)
+    }
+    void refresh()
+    const timer = window.setInterval(checkForUpdates, 5_000)
+    document.addEventListener('visibilitychange', checkForUpdates)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', checkForUpdates)
+    }
   }, [filters, onSessionExpired, page, session.accessToken])
 
   function applyFilters(event) {
@@ -480,6 +513,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired }) {
         <p className="mt-4 border-t border-line pt-3 text-xs leading-5 text-muted-copy">Download PDF includes every record matching the applied filters. Apply draft filter changes before exporting them.</p>
       </form>
       {pdfError && <p role="alert" className="ga-report-feedback">{pdfError}</p>}
+      {!isLoading && !error && lastCheckedAt && <p className="mt-4 text-sm text-muted-copy">{refreshError ? 'Refresh unavailable. Last checked at ' : 'Live refresh on. Last checked at '}{auditCheckTime.format(lastCheckedAt)} PHT</p>}
 
       {isLoading ? <ReportSkeleton /> : error ? <section className="mt-6 rounded-xl border border-amber-200 bg-white p-5" role="alert"><h2 className="font-extrabold text-ink">Audit logs could not be loaded</h2><p className="mt-2 text-sm leading-6 text-muted-copy">{error}</p><button type="button" onClick={() => { setIsLoading(true); setFilters({ ...filters }) }} className="ga-btn-primary mt-4">Try again</button></section> : <>
         <section className="mt-6 grid gap-4 sm:grid-cols-3" aria-label="Audit log summary"><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Matching records</p><p className="mt-3 text-3xl font-black text-ink">{numberFormatter.format(data.pagination.total)}</p></article><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">System actions on page</p><p className="mt-3 text-3xl font-black text-brand-blue">{pageSystemActions}</p></article><article className="ga-card p-5"><p className="text-xs font-bold uppercase tracking-[0.08em] text-muted-copy">Report actions on page</p><p className="mt-3 text-3xl font-black text-brand-green">{pageReportActions}</p></article></section>
@@ -547,6 +581,9 @@ const auditFieldLabels = new Map([
   ['releasedPackageName', 'Package'],
   ['releasedPackageUnit', 'Package unit'],
   ['releasedQuantity', 'Quantity released'],
+  ['barangayId', 'Barangay assignment'],
+  ['beneficiaryName', 'Beneficiary'],
+  ['reason', 'Reason'],
 ])
 
 function humanizeAuditKey(key) {
@@ -563,6 +600,7 @@ function auditFields(log) {
   const technical = [['Audit entry ID', log.auditId], ['Record ID', log.recordId], ['Source IP', log.ipAddress]]
     .filter(([, value]) => value)
   for (const [key, value] of Object.entries(log.details ?? {})) {
+    if (Array.isArray(log.details.changes) && ['changes', 'changedFields', 'previousStatus', 'allocationStatus'].includes(key)) continue
     if (value == null || value === '' || (Array.isArray(value) && !value.length)) continue
     const label = humanizeAuditKey(key)
     const nested = Array.isArray(value) ? value.some(item => item !== null && typeof item === 'object') : typeof value === 'object'
@@ -584,6 +622,9 @@ function formatAuditField(key, value) {
     return Number.isFinite(value) ? numberFormatter.format(value) : value
   }
   if (typeof value !== 'string') return value
+  if (['amount', 'grantAmount', 'budgetAmount', 'previousBudget', 'totalFunding'].includes(key)) return formatReportMoney(value)
+  if (['status', 'allocationStatus'].includes(key)) return humanize(value)
+  if (['applicationStartDate', 'applicationEndDate'].includes(key)) return value.slice(0, 10)
   if (key === 'releasedAt') return formatDate(value)
   if (key === 'authenticationMethod' && value === 'TOTP') return 'Authenticator app'
   if (key === 'reportType' && value === 'PROGRAM_BENEFICIARIES') return 'Program beneficiary list'
@@ -594,6 +635,7 @@ function formatAuditField(key, value) {
 function AuditDetailDialog({ log, onClose }) {
   const dialogRef = useRef(null)
   const { summary, technical } = auditFields(log)
+  const changes = Array.isArray(log.details?.changes) ? log.details.changes : []
   useEffect(() => { dialogRef.current?.showModal() }, [])
 
   return (
@@ -611,6 +653,23 @@ function AuditDetailDialog({ log, onClose }) {
           <AuditDetail label="Entity" value={humanize(log.entityAffected)} />
           {summary.map(([label, value], index) => <AuditDetail key={index} label={label} value={value} />)}
         </dl>
+
+        {changes.length > 0 && <section className="mt-5" aria-labelledby="audit-changes-heading">
+          <h3 id="audit-changes-heading" className="font-extrabold text-ink">What changed</h3>
+          <ul className="mt-2 divide-y divide-line rounded-xl border border-line">
+            {changes.map(({ field, before, after }) => (
+              <li key={field} className="px-4 py-3">
+                <p className="text-sm font-bold text-ink">{auditFieldLabels.get(field) ?? humanizeAuditKey(field)}</p>
+                {before === undefined && after === undefined ? <p className="mt-1 text-sm text-muted-copy">Updated (values protected)</p> : (
+                  <dl className="mt-2 grid grid-cols-2 gap-3 text-sm">
+                    <div className="min-w-0"><dt className="text-muted-copy">Before</dt><dd className="mt-1 break-words font-semibold text-copy">{before == null ? 'Not set' : formatAuditField(field, Array.isArray(before) ? before.join(', ') || 'None' : before)}</dd></div>
+                    <div className="min-w-0"><dt className="text-muted-copy">After</dt><dd className="mt-1 break-words font-semibold text-copy">{after == null ? 'Not set' : formatAuditField(field, Array.isArray(after) ? after.join(', ') || 'None' : after)}</dd></div>
+                  </dl>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>}
 
         {technical.length > 0 && <details className="mt-4 rounded-xl border border-line bg-slate-50 px-4">
           <summary className="cursor-pointer py-3 text-sm font-bold text-brand-blue focus-visible:outline-2 focus-visible:outline-brand-blue">Technical details</summary>

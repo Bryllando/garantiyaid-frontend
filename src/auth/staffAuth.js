@@ -1246,6 +1246,12 @@ export async function createDistributionAllocations(token, distributionId, enrol
   return data
 }
 
+export async function cancelDistributionAllocation(token, distributionId, allocationId, reason) {
+  const data = await requestJson(`/distributions/${distributionId}/allocations/${allocationId}/cancel`, { token, body: { reason } })
+  if (data?.allocation?.allocationStatus !== 'CANCELLED') throw new Error('The server did not confirm the cancellation. Refresh the event before retrying.')
+  return data.allocation
+}
+
 export async function requestDistributionSchedules(token, distributionId, filters = {}) {
   const data = await requestJson(`/distributions/${distributionId}/schedules${queryString({ page: 1, pageSize: 100, ...filters })}`, { token, method: 'GET' })
   if (!Array.isArray(data?.schedules) || !data?.summary) throw new Error('The server returned an unexpected schedule-list response.')
