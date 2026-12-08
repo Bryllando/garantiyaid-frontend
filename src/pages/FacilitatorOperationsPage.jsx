@@ -59,11 +59,13 @@ function StatusBadge({ status }) {
   return <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-bold ${statusStyles[status] ?? statusStyles.CANCELLED}`}>{humanize(status)}</span>
 }
 
-function ClaimProgress({ claim, deliveryMode }) {
+function ClaimProgress({ claim, distribution }) {
   if (!['VERIFIED', 'CLAIMED'].includes(claim?.claimStatus)) return null
   let label = 'Credited'
   if (claim.claimStatus === 'VERIFIED') {
-    label = deliveryMode === 'PHYSICAL_CASH' && !claim.cashCreditRecorded ? 'Awaiting DSWD credit' : 'Ready for handover'
+    label = distribution.deliveryMode === 'PHYSICAL_CASH' && !claim.cashCreditRecorded
+      ? (distribution.program?.officeId ? 'Awaiting program authorization' : 'Awaiting DSWD credit')
+      : 'Ready for handover'
   } else if (['PHYSICAL_CASH', 'PHYSICAL_GOODS'].includes(claim.releaseMethod)) {
     label = 'Handed over'
   }
@@ -918,7 +920,7 @@ function QueueView({ distribution, queue, role, onNavigate, queueError, isLoadin
                 <table className="w-full border-collapse text-left text-sm">
                   <caption className="sr-only">Beneficiary distribution schedules</caption>
                   <thead><tr className="border-b border-line text-xs uppercase tracking-[0.08em] text-muted-copy"><th scope="col" className="px-3 py-3">Queue</th><th scope="col" className="px-3 py-3">Beneficiary</th><th scope="col" className="px-3 py-3">Time slot</th><th scope="col" className="px-3 py-3">Status</th>{canManageSchedules && <th scope="col" className="px-3 py-3 text-right">Actions</th>}</tr></thead>
-                  <tbody className="divide-y divide-line">{queue.schedules.map((schedule) => <tr key={schedule.scheduleId}><td className="px-3 py-4"><p className="text-lg font-black text-brand-navy">#{schedule.queueNumber}</p><p className="mt-1 text-xs text-muted-copy">{schedule.assignmentMethod === 'AUTOMATED_RULES' || schedule.assignedByAi ? 'Automatically assigned' : 'Staff assigned'}</p></td><td className="px-3 py-4"><p className="font-bold text-ink">{beneficiaryName(schedule.beneficiary)}</p><p className="mt-1 text-xs text-muted-copy">{schedule.beneficiary.sitioPurok ?? schedule.beneficiary.barangay?.barangayName}</p><ClaimProgress claim={schedule.claim} deliveryMode={distribution.deliveryMode} /></td><td className="px-3 py-4"><p className="font-semibold text-ink">{schedule.slot.sessionLabel}</p><p className="mt-1 text-xs text-muted-copy">{dateFormatter.format(new Date(schedule.slot.slotStart))} · {timeFormatter.format(new Date(schedule.slot.slotStart))}–{timeFormatter.format(new Date(schedule.slot.slotEnd))}</p><p className="mt-1 text-xs text-muted-copy">{schedule.slot.location}</p></td><td className="px-3 py-4"><StatusBadge status={schedule.status} /></td>{canManageSchedules && <td className="px-3 py-4 text-right"><QueueRowActions schedule={schedule} distribution={distribution} role={role} canEdit={canEditAppointment(schedule)} isDraft={isDraft} busy={isScheduleBusy} planning={planning} onNavigate={onNavigate} onReschedule={onReschedule} onScheduleAction={onScheduleAction} /></td>}</tr>)}</tbody>
+                  <tbody className="divide-y divide-line">{queue.schedules.map((schedule) => <tr key={schedule.scheduleId}><td className="px-3 py-4"><p className="text-lg font-black text-brand-navy">#{schedule.queueNumber}</p><p className="mt-1 text-xs text-muted-copy">{schedule.assignmentMethod === 'AUTOMATED_RULES' || schedule.assignedByAi ? 'Automatically assigned' : 'Staff assigned'}</p></td><td className="px-3 py-4"><p className="font-bold text-ink">{beneficiaryName(schedule.beneficiary)}</p><p className="mt-1 text-xs text-muted-copy">{schedule.beneficiary.sitioPurok ?? schedule.beneficiary.barangay?.barangayName}</p><ClaimProgress claim={schedule.claim} distribution={distribution} /></td><td className="px-3 py-4"><p className="font-semibold text-ink">{schedule.slot.sessionLabel}</p><p className="mt-1 text-xs text-muted-copy">{dateFormatter.format(new Date(schedule.slot.slotStart))} · {timeFormatter.format(new Date(schedule.slot.slotStart))}–{timeFormatter.format(new Date(schedule.slot.slotEnd))}</p><p className="mt-1 text-xs text-muted-copy">{schedule.slot.location}</p></td><td className="px-3 py-4"><StatusBadge status={schedule.status} /></td>{canManageSchedules && <td className="px-3 py-4 text-right"><QueueRowActions schedule={schedule} distribution={distribution} role={role} canEdit={canEditAppointment(schedule)} isDraft={isDraft} busy={isScheduleBusy} planning={planning} onNavigate={onNavigate} onReschedule={onReschedule} onScheduleAction={onScheduleAction} /></td>}</tr>)}</tbody>
                 </table>
               </div>
               <ul className="divide-y divide-line md:hidden" aria-label="Beneficiary distribution schedules">
@@ -941,7 +943,7 @@ function QueueView({ distribution, queue, role, onNavigate, queueError, isLoadin
                       </dd>
                     </dl>
                     <div className="pt-2">
-                      <ClaimProgress claim={schedule.claim} deliveryMode={distribution.deliveryMode} />
+                      <ClaimProgress claim={schedule.claim} distribution={distribution} />
                       {canManageSchedules && <QueueRowActions schedule={schedule} distribution={distribution} role={role} canEdit={canEditAppointment(schedule)} isDraft={isDraft} busy={isScheduleBusy} planning={planning} onNavigate={onNavigate} onReschedule={onReschedule} onScheduleAction={onScheduleAction} />}
                     </div>
                   </li>

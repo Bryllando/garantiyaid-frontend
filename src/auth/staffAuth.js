@@ -186,6 +186,30 @@ export async function requestStaffUserList(token, filters = {}) {
   return data
 }
 
+export async function requestOffices(token) {
+  const data = await requestJson('/offices', { token, method: 'GET' })
+  if (!Array.isArray(data?.offices)) throw new Error('The office directory could not be loaded.')
+  return data.offices
+}
+
+export async function requestOfficeWorkspace(token) {
+  const data = await requestJson('/offices/workspace', { token, method: 'GET' })
+  if (!data?.office?.officeId) throw new Error('The assigned office could not be loaded.')
+  return data.office
+}
+
+export async function saveOffice(token, officeId, body) {
+  const data = await requestJson(officeId ? `/offices/${encodeURIComponent(officeId)}` : '/offices', { token, method: officeId ? 'PATCH' : 'POST', body })
+  if (!data?.office?.officeId) throw new Error('The server did not confirm the office change.')
+  return data.office
+}
+
+export async function assignProgramOffice(token, programId, officeId) {
+  const data = await requestJson(`/offices/programs/${encodeURIComponent(programId)}/owner`, { token, method: 'PATCH', body: { officeId } })
+  if (data?.office?.officeId !== officeId) throw new Error('The server did not confirm the assignment.')
+  return data.office
+}
+
 export async function requestStaffEmailDeliveries(token, userId) {
   const data = await requestJson(`/users/${encodeURIComponent(userId)}/email-deliveries`, { token, method: 'GET' })
   if (!Array.isArray(data?.notifications)) throw new Error('The server returned an unexpected email-history response.')
@@ -320,7 +344,7 @@ export function buildStaffAccountPayload(form, existingUser = null) {
     fullName: form.fullName.trim(),
     email: form.email.trim().toLowerCase(),
     contactNumber: form.contactNumber.trim() || null,
-    username: role === 'DSWD_STAFF' ? null : form.username.trim().toLowerCase(),
+    username: ['DSWD_STAFF', ...OFFICE_STAFF_ROLES].includes(role) ? null : form.username.trim().toLowerCase(),
     barangayId: role === 'BARANGAY_FACILITATOR' ? form.barangayId : null,
   }
   if (!existingUser) {
@@ -1038,6 +1062,16 @@ export async function reviewBeneficiaryDocument(token, beneficiaryId, documentId
   return data.document
 }
 
+export async function reviewEnrollmentEvidence(token, enrollmentId, documentId, review) {
+  const data = await requestJson(`/enrollments/${encodeURIComponent(enrollmentId)}/documents/${encodeURIComponent(documentId)}/review`, { token, body: review })
+  if (!data?.document) throw new Error('The server did not confirm the evidence review.')
+  return data.document
+}
+
+export function downloadEnrollmentEvidence(token, enrollmentId, documentId, { signal } = {}) {
+  return downloadStaffFile(token, `/enrollments/${encodeURIComponent(enrollmentId)}/documents/${encodeURIComponent(documentId)}/download`, signal)
+}
+
 export async function removeBeneficiaryDocument(token, beneficiaryId, documentId) {
   const data = await requestJson(`/beneficiaries/${beneficiaryId}/documents/${documentId}`, { token, method: 'DELETE' })
   if (!data?.removed || data.documentId !== documentId) throw new Error('The removal response was incomplete. Refresh the document list before trying again.')
@@ -1709,10 +1743,14 @@ export function isSessionExpiredError(error) {
   return error?.status === 401 && (!error.code || ['INVALID_TOKEN', 'INVALID_SESSION', 'AUTHENTICATION_REQUIRED', 'ACCOUNT_INACTIVE'].includes(error.code))
 }
 
+export const OFFICE_STAFF_ROLES = Object.freeze(['PROGRAM_OFFICER', 'PROGRAM_APPROVER'])
+export const isOfficeStaff = role => OFFICE_STAFF_ROLES.includes(role)
 export const STAFF_ROLE_LABELS = Object.freeze({
   SYSTEM_ADMIN: 'System Administrator',
   DSWD_STAFF: 'DSWD Staff',
   BARANGAY_FACILITATOR: 'Barangay Facilitator',
+  PROGRAM_OFFICER: 'Program Officer',
+  PROGRAM_APPROVER: 'Program Approver',
 })
 
 const overviewItem = { label: 'Overview', icon: 'overview', href: '/dashboard' }
@@ -1759,6 +1797,7 @@ const dashboardNavigation = Object.freeze({
       { label: 'Help cases', href: '/help-cases' },
     ] },
     { label: 'Administration', section: 'System management', icon: 'administration', children: [
+      { label: 'Offices', href: '/admin/offices' },
       { label: 'Staff and barangays', href: '/admin/administration' },
       { label: 'Authenticator recovery', href: '/admin/staff-security' },
     ] },
@@ -1813,6 +1852,14 @@ const dashboardNavigation = Object.freeze({
 })
 
 export function getDashboardNavigation(role) {
+  if (isOfficeStaff(role)) return [
+    { label: 'Office workspace', icon: 'office', href: '/dashboard' },
+    { label: 'Applications', section: 'Program operations', icon: 'beneficiaries', href: '/enrollments' },
+    { label: 'Assistance programs', section: 'Program operations', icon: 'programs', href: '/programs' },
+    ...(role === 'PROGRAM_APPROVER' ? [{ label: 'Cash authorizations', section: 'Program operations', icon: 'ledger', href: '/office/cash' }] : []),
+    { label: 'Reports', section: 'Oversight', icon: 'reports', href: '/reports' },
+    { label: 'Audit logs', section: 'Oversight', icon: 'audit', href: '/audit-logs' },
+  ]
   const items = dashboardNavigation[role]
   return items ? [...items, { label: 'Staff Assistant', section: 'Assistant', icon: 'helpCases', href: '/assistant' }] : []
 }

@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { downloadBeneficiaryDocument, downloadMobileIntakeEvidence, getAuthErrorMessage, isSessionExpiredError } from '../../auth/staffAuth.js'
+import { downloadBeneficiaryDocument, downloadEnrollmentEvidence, downloadMobileIntakeEvidence, getAuthErrorMessage, isSessionExpiredError } from '../../auth/staffAuth.js'
 import { Icon } from '../ui/icon.jsx'
 import { Skeleton } from '../ui/skeleton.jsx'
 
-export default function BeneficiaryDocumentPreview({ document: item, beneficiaryId, intakeId, isSelfie = false, token, onClose, onSessionExpired }) {
+export default function BeneficiaryDocumentPreview({ document: item, beneficiaryId, enrollmentId, intakeId, isSelfie = false, token, onClose, onSessionExpired }) {
   const dialogRef = useRef(null)
   const [file, setFile] = useState(null)
   const [error, setError] = useState('')
@@ -18,7 +18,9 @@ export default function BeneficiaryDocumentPreview({ document: item, beneficiary
     const controller = new AbortController()
     let url
     const options = { signal: controller.signal }
-    const loading = intakeId ? downloadMobileIntakeEvidence(token, intakeId, item.documentId, options) : downloadBeneficiaryDocument(token, beneficiaryId, item.documentId, options)
+    const loading = intakeId ? downloadMobileIntakeEvidence(token, intakeId, item.documentId, options)
+      : enrollmentId ? downloadEnrollmentEvidence(token, enrollmentId, item.documentId, options)
+        : downloadBeneficiaryDocument(token, beneficiaryId, item.documentId, options)
     loading
       .then(blob => {
         if (controller.signal.aborted) return
@@ -32,7 +34,7 @@ export default function BeneficiaryDocumentPreview({ document: item, beneficiary
         else setError(getAuthErrorMessage(failure))
       })
     return () => { controller.abort(); if (url) URL.revokeObjectURL(url) }
-  }, [token, beneficiaryId, intakeId, item.documentId, retry, onSessionExpired])
+  }, [token, beneficiaryId, enrollmentId, intakeId, item.documentId, retry, onSessionExpired])
   return createPortal(<dialog ref={dialogRef} onClose={onClose} aria-labelledby="document-preview-title" aria-describedby="document-preview-name" className="m-auto flex h-[min(52rem,calc(100dvh-1rem))] max-h-[calc(100dvh-1rem)] w-[min(64rem,calc(100%-1rem))] flex-col overflow-hidden rounded-lg border border-line bg-white p-0 text-ink shadow-lg backdrop:bg-slate-950/55">
     <header className="flex shrink-0 items-start justify-between gap-3 border-b border-line px-4 py-4 sm:px-6"><div className="min-w-0"><h2 id="document-preview-title" className="flex items-center gap-2 text-lg font-semibold"><Icon name="eye" className="size-5 shrink-0 text-brand-blue" />Document preview</h2><p id="document-preview-name" className="mt-1 text-sm text-copy [overflow-wrap:anywhere]">{item.originalFileName}</p><p className="mt-1 text-xs text-muted-copy">{item.documentName || item.documentType.replaceAll('_', ' ')} · {item.reviewStatus.toLowerCase().replaceAll('_', ' ')}</p></div><button type="button" onClick={() => dialogRef.current.close()} aria-label="Close document preview" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button></header>
     <div className="min-h-0 flex-1 overflow-auto bg-slate-100" aria-busy={!file && !error}>

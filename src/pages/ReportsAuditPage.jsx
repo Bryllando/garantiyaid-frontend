@@ -11,6 +11,8 @@ import { OverviewEmptyState } from '../components/ui/overview.jsx'
 import { auditActionTone, auditDocument, formatReportMoney, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
 import {
   getAuthErrorMessage,
+  isOfficeStaff,
+  OFFICE_STAFF_ROLES,
   isSessionExpiredError,
   recordAuditFlagReview,
   requestAuditLogs,
@@ -20,7 +22,7 @@ import {
   requestAuditExport,
 } from '../auth/staffAuth.js'
 
-const authorizedRoles = new Set(['SYSTEM_ADMIN', 'DSWD_STAFF'])
+const authorizedRoles = new Set(['SYSTEM_ADMIN', 'DSWD_STAFF', ...OFFICE_STAFF_ROLES])
 const numberFormatter = new Intl.NumberFormat('en-PH')
 const dateFormatter = new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Manila' })
 const auditCheckTime = new Intl.DateTimeFormat('en-PH', { timeStyle: 'medium', timeZone: 'Asia/Manila' })
@@ -30,6 +32,11 @@ const auditCommonActions = {
   BENEFICIARY_CREATED: 'Beneficiary added',
   BENEFICIARY_UPDATED: 'Beneficiary edited',
   ENROLLMENT_APPROVED: 'Enrollment approved',
+  ENROLLMENT_DOCUMENT_ACCEPTED: 'Application document accepted',
+  ENROLLMENT_DOCUMENT_REJECTED: 'Application document rejected',
+  OFFICE_CREATED: 'Office created',
+  OFFICE_UPDATED: 'Office edited',
+  PROGRAM_OFFICE_ASSIGNED: 'Responsible office assigned',
   PROGRAM_UPDATED: 'Program edited',
   PROGRAM_FUNDING_ADDED: 'Program funding added',
   DISTRIBUTION_ALLOCATION_CREATED: 'Allocation added',
@@ -96,12 +103,14 @@ function AccessDenied({ session, onLogout, onNavigate }) {
 
 function ReportsPage({ session, search, onLogout, onNavigate, onSessionExpired }) {
   const params = new URLSearchParams(search)
-  const section = params.get('section') === 'status' ? 'status'
+  const officeStaff = isOfficeStaff(session.user.role)
+  const section = params.get('section') === 'status' && !officeStaff ? 'status'
     : params.get('section') === 'distributions' || params.has('distribution') || params.has('report') ? 'distributions' : 'programs'
-  const sections = [['programs', 'Program beneficiaries', '/reports'], ['distributions', 'Distribution reports', '/reports?section=distributions'], ['status', 'Event totals', '/reports?section=status']]
+  const sections = [['programs', 'Program beneficiaries', '/reports'], ['distributions', 'Distribution reports', '/reports?section=distributions'],
+    ...(!officeStaff ? [['status', 'Event totals', '/reports?section=status']] : [])]
   return <DashboardShell breadcrumbs={['Operations', 'Reports']} currentPath="/reports" onLogout={onLogout} onNavigate={onNavigate} pageTitle="Reports" user={session.user}>
     <div className="ga-reports-workspace">
-      <header className="ga-page-header border-b border-line pb-5"><h1 className="ga-page-title"><Icon name="reports" className="size-6" />Operational reports</h1></header>
+      <header className="ga-page-header border-b border-line pb-5"><h1 className="ga-page-title"><Icon name="reports" className="size-6" />Operational reports</h1>{officeStaff && <p className="ga-page-copy">{session.user.office?.officeName} programs only</p>}</header>
       <nav aria-label="Report categories" className="mt-4 flex flex-wrap gap-2">
         {sections.map(([id, label, href]) => <a key={id} href={href} aria-current={section === id ? 'page' : undefined}
           className={section === id ? 'ga-btn-primary' : 'ga-btn-secondary'}
@@ -116,6 +125,7 @@ function ReportsPage({ session, search, onLogout, onNavigate, onSessionExpired }
 }
 
 function DistributionReports({ session, onNavigate, onSessionExpired }) {
+  const officeStaff = isOfficeStaff(session.user.role)
   const [scope, setScope] = useState(() => readReportScope(window.location.search))
   const [eventResult, setEventResult] = useState(null)
   const [eventRetry, setEventRetry] = useState(0)
@@ -250,7 +260,7 @@ function DistributionReports({ session, onNavigate, onSessionExpired }) {
 
   return (
     <>
-      {selected && <nav aria-label="Selected event review" className="mt-3 flex flex-wrap gap-x-5">{[
+      {selected && !officeStaff && <nav aria-label="Selected event review" className="mt-3 flex flex-wrap gap-x-5">{[
         ...(session.user.role === 'SYSTEM_ADMIN' ? [['Return to event review', `/distributions/manage?event=${encodeURIComponent(scope.distributionId)}`]] : []),
         [selected.deliveryMode === 'PHYSICAL_GOODS' ? 'Review physical release records' : 'Review reconciliation', selected.deliveryMode === 'PHYSICAL_GOODS' ? `/claim-accountability?distribution=${encodeURIComponent(scope.distributionId)}` : `/dswd/ledger?distribution=${encodeURIComponent(scope.distributionId)}`],
       ].map(([label, href]) => <a key={href} href={href} onClick={(event) => { event.preventDefault(); onNavigate(href) }} className="ga-admin-link min-h-11">{label}</a>)}</nav>}
@@ -285,7 +295,7 @@ function DistributionReports({ session, onNavigate, onSessionExpired }) {
             <p>The PDF includes every matching record across all pages of this report.{scope.type === 'SUMMARY' && ' Summary PDFs include claims, schedules, exceptions, and assistance ledger totals.'}</p>
             <div>
               <button type="button" onClick={exportPdf} disabled={busy} className="ga-btn-primary"><Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download report PDF'}</button>
-              <button type="button" onClick={() => loadReport(1, true)} disabled={busy} className="ga-btn-secondary"><Icon name="info" className="size-4" />{isExplaining ? <LoadingLabel>Preparing highlights...</LoadingLabel> : 'Explain with AI'}</button>
+              {!officeStaff && <button type="button" onClick={() => loadReport(1, true)} disabled={busy} className="ga-btn-secondary"><Icon name="info" className="size-4" />{isExplaining ? <LoadingLabel>Preparing highlights...</LoadingLabel> : 'Explain with AI'}</button>}
             </div>
           </div>
           {pdfError && <p role="alert" className="ga-report-feedback">{pdfError}</p>}
@@ -566,7 +576,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
       <header className="ga-page-header flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="ga-page-title"><Icon name="audit" className="size-6" />Audit logs</h1>
-          <p className="ga-page-copy">Review staff and system actions and export the matching records.</p>
+          <p className="ga-page-copy">{isOfficeStaff(session.user.role) ? `Review activity for ${session.user.office?.officeName ?? 'your office'} programs.` : 'Review staff and system actions and export the matching records.'}</p>
         </div>
         <button type="button" onClick={exportPdf} disabled={isLoading || isDownloadingPdf || Boolean(error) || !data} className="ga-btn-primary">
           <Icon name="download" className="size-4" />{isDownloadingPdf ? <LoadingLabel>Preparing PDF...</LoadingLabel> : 'Download PDF'}

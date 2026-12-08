@@ -561,7 +561,7 @@ export default function ClaimAccountabilityPage({ session, onLogout, onNavigate,
 
       {selectedDistribution && view === 'claims' && <section aria-label="Verification and release responsibilities" className="mt-5 border-l-4 border-brand-blue bg-info-soft p-4">
         <h2 className="text-sm font-bold text-ink">Verified claims still need a release record</h2>
-        <p className="mt-1 text-sm leading-6 text-copy">{selectedDistribution.deliveryMode === 'PHYSICAL_GOODS' ? 'The assigned Barangay Facilitator records the handover with supporting evidence. Admin and DSWD review the record and any concerns.' : 'DSWD authorizes eligible credits. For cash pickup, the assigned facilitator records the cash handover separately. Admin reviews receipts and reconciles the event.'} Receipts are available after release.</p>
+        <p className="mt-1 text-sm leading-6 text-copy">{selectedDistribution.deliveryMode === 'PHYSICAL_GOODS' ? 'The assigned Barangay Facilitator records the handover with supporting evidence. Admin reviews the record and any concerns.' : `${selectedDistribution.program?.officeId ? 'The Program Approver' : 'DSWD'} authorizes eligible credits. For cash pickup, the assigned facilitator records the cash handover separately. Admin reviews receipts and reconciles the event.`} Receipts are available after release.</p>
         {['PHYSICAL_CASH', 'SIMULATED_WALLET'].includes(selectedDistribution.deliveryMode) && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(session.user.role) && <button type="button" onClick={() => onNavigate(`/dswd/ledger?distribution=${encodeURIComponent(selectedId)}`)} className="ga-btn-secondary mt-3">{session.user.role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions'}</button>}
       </section>}
 

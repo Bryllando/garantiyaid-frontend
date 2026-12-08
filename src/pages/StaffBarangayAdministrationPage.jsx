@@ -23,11 +23,12 @@ import {
   removeStaffUser,
   restoreStaffUser,
   STAFF_ROLE_LABELS,
+  isOfficeStaff,
   updateBarangay,
   updateStaffUser,
 } from '../auth/staffAuth.js'
 
-const roles = ['', 'SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR']
+const roles = ['', 'SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR', 'PROGRAM_OFFICER', 'PROGRAM_APPROVER']
 const creatableStaffRoles = [
   {
     role: 'DSWD_STAFF',
@@ -196,7 +197,7 @@ function StaffFormDialog({ activeBarangays, currentUserId, initialRole, onBack, 
           <PhilippineMobileField id="staff-contact" value={form.contactNumber} onChange={(value) => change('contactNumber', value)} />
 
           {user && <div><p className="ga-label">System role</p><div className="mt-2 flex min-h-12 items-center gap-3 rounded-lg border border-line bg-slate-100 px-4 text-sm"><RoleIcon role={form.role} className="size-5 text-brand-blue" /><span className="font-bold text-ink">{roleLabel}</span><span className="ml-auto rounded-full border border-line bg-white px-2.5 py-1 text-xs font-bold text-muted-copy">Fixed</span></div><p className="mt-2 text-xs leading-5 text-muted-copy">Role is permanent because it determines the Staff ID and access scope.</p></div>}
-          {form.role === 'DSWD_STAFF' ? <div className="rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Sign-in method:</strong> DSWD Staff use the generated <span className="font-mono font-bold">DSWD-####</span> Staff ID. No username is created.</div> : <Field id="staff-username" label="Username" required minLength="4" maxLength="30" pattern="[a-zA-Z][a-zA-Z0-9._]{3,29}" autoComplete="username" value={form.username} onChange={(value) => change('username', value)} description="Optional sign-in alternative to the permanent BSTF Staff ID. Starts with a letter; lowercase letters, numbers, dots, and underscores only." />}
+          {isOfficeStaff(form.role) ? <div className="rounded-lg border border-line bg-slate-50 p-4 text-sm"><p className="font-bold text-ink">Assigned office</p><p className="mt-1 text-copy">{user?.office?.officeName}</p><p className="mt-2 text-muted-copy">Sign in with the generated Staff ID.</p></div> : form.role === 'DSWD_STAFF' ? <div className="rounded-lg border border-blue-200 bg-info-soft p-4 text-sm leading-6 text-copy"><strong className="text-ink">Sign-in method:</strong> DSWD Staff use the generated <span className="font-mono font-bold">DSWD-####</span> Staff ID. No username is created.</div> : <Field id="staff-username" label="Username" required minLength="4" maxLength="30" pattern="[a-zA-Z][a-zA-Z0-9._]{3,29}" autoComplete="username" value={form.username} onChange={(value) => change('username', value)} description="Optional sign-in alternative to the permanent BSTF Staff ID. Starts with a letter; lowercase letters, numbers, dots, and underscores only." />}
           {form.role === 'BARANGAY_FACILITATOR' && <div className="sm:col-span-2"><label htmlFor="staff-barangay" className="ga-label">Assigned barangay</label><select id="staff-barangay" required value={form.barangayId} onChange={(event) => change('barangayId', event.target.value)} className="ga-input mt-2"><option value="">Select an active barangay</option>{activeBarangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}, {barangay.city}</option>)}</select><p className="mt-2 text-xs leading-5 text-muted-copy">Facilitators can access beneficiary and distribution records only for this barangay.</p></div>}
           {!user && (
             <div className="sm:col-span-2">
@@ -214,7 +215,7 @@ function StaffFormDialog({ activeBarangays, currentUserId, initialRole, onBack, 
   )
 }
 
-function StaffAccountCreatedDialog({ account, onClose }) {
+export function StaffAccountCreatedDialog({ account, onClose }) {
   const dialogRef = useRef(null)
   const acknowledgmentRef = useRef(null)
   const [passwordVisible, setPasswordVisible] = useState(false)

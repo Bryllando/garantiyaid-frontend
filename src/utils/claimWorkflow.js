@@ -61,10 +61,13 @@ export function claimWorkflow(claim, distribution, role) {
   if (claim.claimStatus === 'VERIFIED') {
     const open = event.status === 'OPEN'
     const ready = physical && (!cash || claim.cashCreditRecorded)
-    return { ...base, label: ready ? 'Ready for handover' : 'Awaiting DSWD credit', transactionLabel: ready ? 'Ready for handover' : 'Awaiting DSWD credit', owner: ready ? 'Barangay staff' : 'DSWD staff',
-      next: !open ? 'The event must be open before release or credit.' : ready ? 'The assigned Barangay Facilitator confirms that the beneficiary received the assistance.' : 'DSWD reviews the verified claim and authorizes its credit.',
+    const officeOwned = Boolean(event.program?.officeId)
+    const authorizer = officeOwned ? 'Program Approver' : 'DSWD staff'
+    const label = ready ? 'Ready for handover' : officeOwned ? 'Awaiting program authorization' : 'Awaiting DSWD credit'
+    return { ...base, label, transactionLabel: label, owner: ready ? 'Barangay staff' : authorizer,
+      next: !open ? 'The event must be open before release or credit.' : ready ? 'The assigned Barangay Facilitator confirms that the beneficiary received the assistance.' : `The ${authorizer} reviews the verified claim and authorizes its credit.`,
       canRelease: ready && open && role === 'BARANGAY_FACILITATOR',
-      ...(!ready && ['SYSTEM_ADMIN', 'DSWD_STAFF'].includes(role) ? { action: role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions', href: `/dswd/ledger?${scope}` } : {}),
+      ...(!ready && (role === 'SYSTEM_ADMIN' || (!officeOwned && role === 'DSWD_STAFF')) ? { action: role === 'DSWD_STAFF' ? 'Open wallet credits' : 'Review transactions', href: `/dswd/ledger?${scope}` } : {}),
     }
   }
   const pending = claimChecks(claim, distribution).filter((item) => item.required && !item.complete)

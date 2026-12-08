@@ -257,7 +257,9 @@ test('dashboard navigation is limited to the signed-in staff role', () => {
   const facilitatorLinks = linksFor('BARANGAY_FACILITATOR')
 
   assert.deepEqual(adminLabels, ['Overview', 'Beneficiaries', 'Assistance programs', 'Claim verification', 'Distributions', 'Transactions', 'Reports and audit', 'Notifications and help', 'Administration', 'Staff Assistant'])
-  assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Administration').children.map(({ label }) => label), ['Staff and barangays', 'Authenticator recovery'])
+  assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Administration').children.map(({ label }) => label), ['Offices', 'Staff and barangays', 'Authenticator recovery'])
+  assert.deepEqual(linksFor('PROGRAM_OFFICER').map(({ href }) => href), ['/dashboard', '/enrollments', '/programs', '/reports', '/audit-logs'])
+  assert.deepEqual(linksFor('PROGRAM_APPROVER').map(({ href }) => href), ['/dashboard', '/enrollments', '/programs', '/office/cash', '/reports', '/audit-logs'])
   assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Beneficiaries').children.map(({ label }) => label), ['Beneficiary records', 'Burial referrals', 'Enrollment review', 'Biometric records'])
   for (const role of ['SYSTEM_ADMIN', 'DSWD_STAFF', 'BARANGAY_FACILITATOR']) assert.equal(linksFor(role).find(({ label }) => label === 'Burial referrals').href, '/burial-referrals')
   assert.deepEqual(getDashboardNavigation('SYSTEM_ADMIN').find(({ label }) => label === 'Reports and audit').children.map(({ label }) => label), ['Reports', 'Audit logs'])

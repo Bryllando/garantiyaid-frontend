@@ -14,6 +14,7 @@ import { programDocumentRequirements, missingProgramDocuments, documentMeetsRequ
 import {
   approveEnrollment,
   downloadBeneficiaryDocument,
+  downloadEnrollmentEvidence,
   getAuthErrorMessage,
   isSessionExpiredError,
   rejectEnrollment,
@@ -24,6 +25,8 @@ import {
   requestPrograms,
   resubmitEnrollment,
   reviewBeneficiaryDocument,
+  reviewEnrollmentEvidence,
+  isOfficeStaff,
   startEnrollmentReview,
 } from '../auth/staffAuth.js'
 import {
@@ -158,9 +161,13 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
   }, [filters, page, role, selectedId])
   const beneficiaryLink = (beneficiaryId) => `/beneficiaries?beneficiary=${encodeURIComponent(beneficiaryId)}&review=${encodeURIComponent(enrollmentLocation({ filters, page, selectedId }).split('?')[1] || '')}`
   const isDswd = role === 'DSWD_STAFF'
-  const canReview = role === 'SYSTEM_ADMIN' || isDswd
+  const officeStaff = isOfficeStaff(role)
+  const canReview = role === 'SYSTEM_ADMIN' || isDswd || officeStaff
   const canReviewSelected = canReview && selected?.submittedById !== session.user.userId
+  const canTriageSelected = canReviewSelected && role !== 'PROGRAM_APPROVER'
+  const canDecideSelected = canReviewSelected && role !== 'PROGRAM_OFFICER'
   const isFacilitator = role === 'BARANGAY_FACILITATOR'
+  const canResubmit = isFacilitator || (canReview && !officeStaff)
   const queueTitle = canReview ? 'Review queue' : 'Barangay enrollments'
   const caseActionLabel = canReview ? 'Review case' : 'View enrollment'
   const hasFilters = Object.values(filters).some(Boolean)
@@ -186,13 +193,13 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
   }, [onSessionExpired, session.accessToken])
 
   useEffect(() => {
-    if (!canReview) return
+    if (!canReview || officeStaff) return
     let active = true
     requestBarangays(session.accessToken)
       .then((result) => { if (active) setBarangays(result) })
       .catch((requestError) => { if (active && isSessionExpiredError(requestError)) onSessionExpired() })
     return () => { active = false }
-  }, [canReview, onSessionExpired, session.accessToken])
+  }, [canReview, officeStaff, onSessionExpired, session.accessToken])
 
   useEffect(() => {
     let active = true
@@ -320,7 +327,10 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
     setBusyAction(`document-${documentItem.documentId}`)
     setActionError('')
     try {
-      const updatedDocument = await reviewBeneficiaryDocument(session.accessToken, selected.beneficiaryId, documentItem.documentId, { decision, ...(reason ? { reason } : {}) })
+      const review = { decision, ...(reason ? { reason } : {}) }
+      const updatedDocument = selected.program.officeId
+        ? await reviewEnrollmentEvidence(session.accessToken, selected.enrollmentId, documentItem.documentId, review)
+        : await reviewBeneficiaryDocument(session.accessToken, selected.beneficiaryId, documentItem.documentId, review)
       setSelected((current) => ({ ...current, beneficiary: { ...current.beneficiary, documents: current.beneficiary.documents.map((item) => item.documentId === updatedDocument.documentId ? updatedDocument : item) } }))
       setConfirmation(null)
       setDetailLoading(true)
@@ -336,7 +346,9 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
 
   async function downloadDocument(documentItem) {
     try {
-      const blob = await downloadBeneficiaryDocument(session.accessToken, selected.beneficiaryId, documentItem.documentId)
+      const blob = selected.program.officeId && (officeStaff || role === 'SYSTEM_ADMIN')
+        ? await downloadEnrollmentEvidence(session.accessToken, selected.enrollmentId, documentItem.documentId)
+        : await downloadBeneficiaryDocument(session.accessToken, selected.beneficiaryId, documentItem.documentId)
       const url = URL.createObjectURL(blob)
       const link = window.document.createElement('a')
       link.href = url
@@ -372,8 +384,11 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
   const reviewBusy = Boolean(busyAction) || checksUnavailable
   const readiness = enrollmentReadiness({ status: selected?.status, evaluation: eligibility, unacceptedDocumentTypes: unacceptedTypes, canReview: canReviewSelected, loading: detailLoading, error: detailError })
   const confirmationAllowed = !checksUnavailable && (confirmation?.type === 'resubmit'
-    ? (isFacilitator || canReview) && selected?.status === 'NEEDS_CORRECTION' && missingSubmissionTypes.length === 0
-    : canReviewSelected && selected?.status === 'FOR_VALIDATION' && (confirmation?.type !== 'approve' || approvalReady))
+    ? canResubmit && selected?.status === 'NEEDS_CORRECTION' && missingSubmissionTypes.length === 0
+    : selected?.status === 'FOR_VALIDATION' && (
+      confirmation?.type === 'approve' ? canDecideSelected && approvalReady
+        : confirmation?.type === 'reject' ? canDecideSelected : canTriageSelected
+    ))
   const confirmationContent = {
     approve: ['Approve this enrollment?', `${fullName(selected?.beneficiary)} · ${selected?.program?.programName}. Required documents and eligibility checks are complete. Approval allows Admin to allocate and schedule assistance; it does not record a release.`, 'Approve enrollment', false],
     correction: ['Request a correction?', 'Admin or Barangay staff can use your note to correct documents before the case is resubmitted.', 'Send correction request', false, 'Required correction'],
@@ -389,11 +404,11 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
 
       {role === 'SYSTEM_ADMIN' && <div className={selectedId ? 'hidden xl:block' : ''}><BeneficiaryWorkflowNav currentPath="/enrollments" onNavigate={onNavigate} /></div>}
 
-      <form onSubmit={applyFilters} className={`ga-card mt-6 items-end gap-4 p-4 sm:grid-cols-2 sm:p-5 ${canReview ? '2xl:grid-cols-[1fr_9rem_minmax(0,1fr)_minmax(0,1fr)_auto]' : 'xl:grid-cols-[minmax(0,1fr)_11rem_16rem_auto]'} ${selectedId ? 'hidden xl:grid' : 'grid'}`} aria-label="Enrollment filters">
+      <form onSubmit={applyFilters} className={`ga-card mt-6 items-end gap-4 p-4 sm:grid-cols-2 sm:p-5 ${canReview && !officeStaff ? '2xl:grid-cols-[1fr_9rem_minmax(0,1fr)_minmax(0,1fr)_auto]' : 'xl:grid-cols-[minmax(0,1fr)_11rem_16rem_auto]'} ${selectedId ? 'hidden xl:grid' : 'grid'}`} aria-label="Enrollment filters">
         <div className="min-w-0"><label htmlFor="enrollment-search" className="ga-label">Beneficiary</label><div className="relative mt-2"><Icon name="search" className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted-copy" /><input id="enrollment-search" type="search" value={draft.search} onChange={(event) => setDraft((current) => ({ ...current, search: event.target.value }))} placeholder="Search name or PhilSys number" className="ga-input pl-11" /></div></div>
         <div><label htmlFor="enrollment-status" className="ga-label">Status</label><select id="enrollment-status" value={draft.status} onChange={(event) => setDraft((current) => ({ ...current, status: event.target.value }))} className="ga-input mt-2">{statuses.map((value) => <option key={value || 'ALL'} value={value}>{value ? humanize(value) : 'All statuses'}</option>)}</select></div>
         <div><label htmlFor="enrollment-program" className="ga-label">Assistance program</label><select id="enrollment-program" value={draft.programId} onChange={(event) => setDraft((current) => ({ ...current, programId: event.target.value }))} className="ga-input mt-2"><option value="">All programs</option>{programs.map((program) => <option key={program.programId} value={program.programId}>{program.programCode} — {program.programName}</option>)}</select></div>
-        {canReview && <div><label htmlFor="enrollment-barangay" className="ga-label">Barangay</label><select id="enrollment-barangay" value={draft.barangayId} onChange={(event) => setDraft((current) => ({ ...current, barangayId: event.target.value }))} className="ga-input mt-2"><option value="">All barangays</option>{barangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}</option>)}</select></div>}
+        {canReview && !officeStaff && <div><label htmlFor="enrollment-barangay" className="ga-label">Barangay</label><select id="enrollment-barangay" value={draft.barangayId} onChange={(event) => setDraft((current) => ({ ...current, barangayId: event.target.value }))} className="ga-input mt-2"><option value="">All barangays</option>{barangays.map((barangay) => <option key={barangay.barangayId} value={barangay.barangayId}>{barangay.barangayName}</option>)}</select></div>}
         <button type="submit" className="ga-btn-primary">Apply filters</button>
       </form>
 
@@ -440,18 +455,18 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
           {selectedId && <aside ref={detailRef} aria-label="Selected enrollment" className="min-w-0 self-start scroll-mt-36">
             <button type="button" id="enrollment-return" onClick={returnToQueue} className="mb-3 inline-flex min-h-11 scroll-mt-36 items-center gap-2 self-start rounded-md px-2 text-sm font-semibold text-brand-blue hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="arrowLeft" className="size-4" />{canReview ? 'Back to review queue' : 'Back to enrollments'}</button>
             {detailError && <div className="mb-4 rounded-xl border border-red-200 bg-danger-soft p-4 text-sm text-brand-red" role="alert"><p className="font-bold">Eligibility evidence could not be loaded</p><p className="mt-1 leading-5">{detailError}</p><button type="button" disabled={detailLoading} onClick={() => { setDetailLoading(true); setDetailReload((value) => value + 1) }} className="mt-3 min-h-11 rounded-lg bg-white px-3 font-bold text-brand-red">Try again</button></div>}
-            {!selected ? (detailLoading ? <SkeletonRows label="Loading enrollment" className="ga-card" /> : null) : <div className="ga-card overflow-hidden" aria-busy={detailLoading}><header className="border-b border-t-4 border-line border-t-brand-navy bg-white px-5 py-5 sm:px-6"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold tracking-wide text-muted-copy">{selected.program.programCode}</p><h2 className="mt-1 text-2xl font-semibold text-ink [overflow-wrap:anywhere]">{fullName(selected.beneficiary)}</h2><p className="mt-1 text-sm leading-6 text-copy [overflow-wrap:anywhere]">{selected.program.programName}</p></div><StatusBadge value={selected.status} /></div><div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm leading-6"><div><dt className="inline text-muted-copy">Barangay: </dt><dd className="inline font-medium text-ink">{selected.beneficiary.barangay?.barangayName}</dd></div><div><dt className="inline text-muted-copy">Submitted by: </dt><dd className="inline font-medium text-ink">{selected.submittedBy?.fullName ?? (selected.submittedFromMobile ? 'Beneficiary via mobile' : 'Not recorded')}</dd></div></dl><button type="button" onClick={() => onNavigate(beneficiaryLink(selected.beneficiaryId))} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-blue hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue">Open full record<Icon name="arrowRight" className="size-4" /></button></div><ReviewProgress status={selected.status} /></header>
+            {!selected ? (detailLoading ? <SkeletonRows label="Loading enrollment" className="ga-card" /> : null) : <div className="ga-card overflow-hidden" aria-busy={detailLoading}><header className="border-b border-t-4 border-line border-t-brand-navy bg-white px-5 py-5 sm:px-6"><div className="flex flex-wrap items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-semibold tracking-wide text-muted-copy">{selected.program.programCode}</p><h2 className="mt-1 text-2xl font-semibold text-ink [overflow-wrap:anywhere]">{fullName(selected.beneficiary)}</h2><p className="mt-1 text-sm leading-6 text-copy [overflow-wrap:anywhere]">{selected.program.programName}</p></div><StatusBadge value={selected.status} /></div><div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2"><dl className="flex flex-wrap gap-x-5 gap-y-2 text-sm leading-6"><div><dt className="inline text-muted-copy">Barangay: </dt><dd className="inline font-medium text-ink">{selected.beneficiary.barangay?.barangayName}</dd></div><div><dt className="inline text-muted-copy">Submitted by: </dt><dd className="inline font-medium text-ink">{selected.submittedBy?.fullName ?? (selected.submittedFromMobile ? 'Beneficiary via mobile' : 'Not recorded')}</dd></div></dl>{!officeStaff && <button type="button" onClick={() => onNavigate(beneficiaryLink(selected.beneficiaryId))} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-2 text-sm font-semibold text-brand-blue hover:bg-info-soft focus-visible:outline-2 focus-visible:outline-brand-blue">Open full record<Icon name="arrowRight" className="size-4" /></button>}</div><ReviewProgress status={selected.status} /></header>
 
-            {selected.status === 'APPROVED' && <section className="m-5 border-l-4 border-brand-blue bg-info-soft p-4"><h3 className="font-bold text-ink">Approved for the program</h3><p className="mt-1 text-sm leading-6 text-copy">Admin can now allocate this beneficiary to a distribution and schedule a visit. Approval alone does not confirm an appointment or receipt of assistance.</p><a href={`${beneficiaryLink(selected.beneficiaryId)}&progressEnrollment=${encodeURIComponent(selected.enrollmentId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="ga-admin-link mt-3 inline-flex min-h-11 items-center">View beneficiary assistance progress</a>{role === 'SYSTEM_ADMIN' && <button type="button" onClick={() => onNavigate(`/distributions/manage?program=${encodeURIComponent(selected.program.programId)}&status=DRAFT`)} className="ga-btn-secondary mt-3">Find a distribution for this program</button>}</section>}
+            {selected.status === 'APPROVED' && <section className="m-5 border-l-4 border-brand-blue bg-info-soft p-4"><h3 className="font-bold text-ink">Approved for the program</h3><p className="mt-1 text-sm leading-6 text-copy">Admin can now allocate this beneficiary to a distribution and schedule a visit. Approval alone does not confirm an appointment or receipt of assistance.</p>{!officeStaff && <a href={`${beneficiaryLink(selected.beneficiaryId)}&progressEnrollment=${encodeURIComponent(selected.enrollmentId)}`} onClick={(event) => { event.preventDefault(); onNavigate(event.currentTarget.getAttribute('href')) }} className="ga-admin-link mt-3 inline-flex min-h-11 items-center">View beneficiary assistance progress</a>}{role === 'SYSTEM_ADMIN' && <button type="button" onClick={() => onNavigate(`/distributions/manage?program=${encodeURIComponent(selected.program.programId)}&status=DRAFT`)} className="ga-btn-secondary mt-3">Find a distribution for this program</button>}</section>}
             {selected.reviewNotes && <div className={`m-5 rounded-lg border p-4 text-sm leading-6 ${selected.status === 'NEEDS_CORRECTION' ? 'border-amber-200 bg-warning-soft text-brand-amber' : 'border-red-200 bg-danger-soft text-brand-red'}`}><p className="font-bold">{selected.status === 'NEEDS_CORRECTION' ? 'Correction requested' : 'Review note'}</p><p className="mt-1">{selected.reviewNotes}</p></div>}
             {canReview && !canReviewSelected && ['PENDING', 'FOR_VALIDATION'].includes(selected.status) && <p className="m-5 rounded-lg border border-blue-200 bg-info-soft p-4 text-sm text-copy" role="status">A different authorized staff member must review this enrollment because you submitted it.</p>}
             {canReview && <section className="border-b border-line bg-slate-50 px-5 py-5 sm:px-6" aria-labelledby="readiness-heading">
               <div className="flex flex-wrap items-start justify-between gap-4"><div className="min-w-0"><p className="text-xs font-semibold text-muted-copy">Review summary</p><h3 id="readiness-heading" tabIndex={-1} aria-live="polite" className={`mt-1 scroll-mt-32 text-lg font-semibold focus:outline-none ${readiness === 'Ready for decision' ? 'text-brand-green' : 'text-ink'}`}>{readiness}</h3>
-                {canReviewSelected && selected.status === 'PENDING' && <p className="mt-1 max-w-lg text-sm leading-6 text-copy">Start validation to accept documents and record eligibility decisions.</p>}
-                {canReviewSelected && selected.status === 'FOR_VALIDATION' && <p className="mt-1 max-w-lg text-sm leading-6 text-copy">Preview the files, record your checks, then make an enrollment decision.</p>}
+                {canTriageSelected && selected.status === 'PENDING' && <p className="mt-1 max-w-lg text-sm leading-6 text-copy">Start validation to accept documents and record eligibility decisions.</p>}
+                {canReviewSelected && selected.status === 'FOR_VALIDATION' && <p className="mt-1 max-w-lg text-sm leading-6 text-copy">{role === 'PROGRAM_OFFICER' ? 'Check the required evidence and request corrections where needed. A Program Approver makes the final decision.' : 'Review the evidence and complete eligibility checks before deciding.'}</p>}
               </div>
-              {canReviewSelected && selected.status === 'PENDING' && <button type="button" disabled={reviewBusy} onClick={() => runAction(() => startEnrollmentReview(session.accessToken, selected.enrollmentId), 'Enrollment review started.', 'start-review')} className="ga-btn-primary w-full shrink-0 sm:w-auto">{busyAction === 'start-review' ? <LoadingLabel>Starting validation...</LoadingLabel> : <><Icon name="enrollments" className="size-4" />Start validation</>}</button>}
-              {canReviewSelected && selected.status === 'FOR_VALIDATION' && approvalReady && <a href="#enrollment-decision-heading" className="ga-btn-secondary w-full shrink-0 text-sm sm:w-auto">Go to decision<Icon name="arrowRight" className="size-4" /></a>}
+              {canTriageSelected && selected.status === 'PENDING' && <button type="button" disabled={reviewBusy} onClick={() => runAction(() => startEnrollmentReview(session.accessToken, selected.enrollmentId), 'Enrollment review started.', 'start-review')} className="ga-btn-primary w-full shrink-0 sm:w-auto">{busyAction === 'start-review' ? <LoadingLabel>Starting validation...</LoadingLabel> : <><Icon name="enrollments" className="size-4" />Start validation</>}</button>}
+              {canDecideSelected && selected.status === 'FOR_VALIDATION' && approvalReady && <a href="#enrollment-decision-heading" className="ga-btn-secondary w-full shrink-0 text-sm sm:w-auto">Go to decision<Icon name="arrowRight" className="size-4" /></a>}
               </div>
               {actionError && !confirmation && selected.status === 'PENDING' && <div role="alert" className="mt-3 rounded-lg border border-red-200 bg-danger-soft p-3 text-sm leading-6 text-brand-red">{actionError}</div>}
               {canReviewSelected && selected.status === 'FOR_VALIDATION' && !checksUnavailable && approvalBlockers.length > 0 && (
@@ -498,7 +513,7 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
                         <button type="button" disabled={documentBusy} onClick={() => setPreviewDocument(item)} className="ga-btn-secondary min-h-11 px-3"><Icon name="eye" className="size-4" />Preview</button>
                         <button type="button" onClick={() => downloadDocument(item)} className="ga-btn-secondary min-h-11 px-3"><Icon name="download" className="size-4" />Download</button>
                       </div>
-                      {canReviewSelected && selected.status === 'FOR_VALIDATION' && item.reviewStatus === 'SUBMITTED' && <div role="group" aria-label={`${documentTitle} review decision`} className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:border-l sm:border-line sm:pl-3">
+                      {canTriageSelected && selected.status === 'FOR_VALIDATION' && item.reviewStatus === 'SUBMITTED' && <div role="group" aria-label={`${documentTitle} review decision`} className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:border-l sm:border-line sm:pl-3">
                         <button type="button" disabled={documentBusy} onClick={() => openConfirmation({ type: 'document-accept', document: item })} className="ga-btn-secondary min-h-11 border-emerald-200 px-3 text-brand-green hover:bg-success-soft"><Icon name="check" className="size-4" />Accept</button>
                         <button type="button" disabled={documentBusy} onClick={() => openConfirmation({ type: 'document-reject', document: item })} className="ga-btn-secondary min-h-11 border-red-200 px-3 text-brand-red hover:bg-danger-soft"><Icon name="close" className="size-4" />Reject</button>
                       </div>}
@@ -509,34 +524,36 @@ function EnrollmentReviewPage({ session, onLogout, onNavigate, onSessionExpired 
               })}</ul>}
             </section>
 
-            <EligibilityOverview beneficiary={selected.beneficiary} decisions={manualDecisions} editable={canReviewSelected && selected.status === 'FOR_VALIDATION' && !reviewBusy} error={detailError} evaluation={eligibility} loading={detailLoading} onDecisionChange={changeManualDecision} />
+            <EligibilityOverview beneficiary={selected.beneficiary} decisions={manualDecisions} editable={canDecideSelected && selected.status === 'FOR_VALIDATION' && !reviewBusy} error={detailError} evaluation={eligibility} loading={detailLoading} onDecisionChange={changeManualDecision} />
 
             <section className="border-t border-line bg-slate-50 px-5 py-5 sm:px-6" aria-labelledby="enrollment-decision-heading">
               <h3 id="enrollment-decision-heading" tabIndex={-1} className="scroll-mt-32 font-extrabold">Review decision</h3>
               {actionError && !confirmation && selected.status !== 'PENDING' && <div className="mt-3 rounded-lg border border-red-200 bg-danger-soft p-3 text-sm leading-6 text-brand-red" role="alert">{actionError}</div>}
               {checksUnavailable && <p className="mt-3 text-sm leading-6 text-muted-copy">{detailError ? 'Reload the case using Try again above before making a decision.' : 'Checking the latest documents and eligibility evidence. Decisions will be available when this finishes.'}</p>}
-              {canReviewSelected && selected.status === 'PENDING' && <>
+              {canTriageSelected && selected.status === 'PENDING' && <>
                 <p className="mt-2 text-sm leading-6 text-copy">Validation has not started. Use Start validation in the review summary to unlock document decisions. Starting a review does not approve this enrollment.</p>
                 <a href="#readiness-heading" className="mt-2 inline-flex min-h-11 items-center gap-2 rounded text-sm font-semibold text-brand-blue underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-brand-blue">Back to review summary<Icon name="arrowRight" className="size-4" /></a>
               </>}
               {canReviewSelected && selected.status === 'FOR_VALIDATION' && <>
+                {canDecideSelected && <>
                 {!checksUnavailable && approvalBlockers.length > 0 && <div id="approval-blockers" className="mt-3 border-l-2 border-amber-300 pl-3 text-sm leading-6 text-copy"><p className="font-bold">Before you can approve</p><ul className="mt-1 list-disc space-y-1 pl-4">{approvalBlockers.map((blocker) => <li key={blocker}>{blocker}</li>)}</ul></div>}
                 {approvalReady && <p className="mt-2 text-sm leading-6 text-copy">All required checks are complete. Review the evidence above before confirming your decision.</p>}
                 <button type="button" disabled={!approvalReady || Boolean(busyAction)} aria-describedby={!checksUnavailable && approvalBlockers.length ? 'approval-blockers' : undefined} onClick={() => openConfirmation({ type: 'approve' })} className="ga-btn-primary mt-4 w-full sm:w-auto">Approve enrollment</button>
+                </>}
                 <div className="mt-4 grid gap-4 border-t border-line pt-4 sm:grid-cols-2">
-                  <div><button type="button" disabled={reviewBusy} onClick={() => openConfirmation({ type: 'correction' })} className="ga-btn-secondary w-full">Request correction</button><p className="mt-2 text-xs leading-5 text-muted-copy">Return missing or incorrect information to the facilitator. A reason is required.</p></div>
-                  <div><button type="button" disabled={reviewBusy} onClick={() => openConfirmation({ type: 'reject' })} className="min-h-12 w-full rounded-lg border border-line bg-white px-4 font-bold text-brand-red hover:bg-danger-soft disabled:opacity-60">Reject enrollment</button><p className="mt-2 text-xs leading-5 text-muted-copy">Close this application with a recorded reason.</p></div>
+                  {canTriageSelected && <div><button type="button" disabled={reviewBusy} onClick={() => openConfirmation({ type: 'correction' })} className="ga-btn-secondary w-full">Request correction</button><p className="mt-2 text-xs leading-5 text-muted-copy">Return missing or incorrect information to the facilitator. A reason is required.</p></div>}
+                  {canDecideSelected && <div><button type="button" disabled={reviewBusy} onClick={() => openConfirmation({ type: 'reject' })} className="min-h-12 w-full rounded-lg border border-line bg-white px-4 font-bold text-brand-red hover:bg-danger-soft disabled:opacity-60">Reject enrollment</button><p className="mt-2 text-xs leading-5 text-muted-copy">Close this application with a recorded reason.</p></div>}
                 </div>
               </>}
-              {(isFacilitator || canReview) && selected.status === 'NEEDS_CORRECTION' && <><p className="mt-2 text-sm leading-6 text-muted-copy">Admin or Barangay staff must replace rejected documents. A submitted replacement can return for review; DSWD accepts it during validation. Resubmission requires a different reviewer.</p><button type="button" onClick={() => onNavigate(beneficiaryLink(selected.beneficiaryId))} className="ga-btn-secondary mt-4 w-full">{isDswd ? 'Review beneficiary documents' : 'Correct beneficiary documents'}</button><p id="resubmit-help" className="mt-3 text-sm leading-6 text-copy">{missingSubmissionTypes.length ? `Upload or replace: ${missingSubmissionTypes.map(item => item.label).join(', ')}.` : 'Required documents are present. Check the correction note before resubmitting.'}</p><button type="button" disabled={reviewBusy || missingSubmissionTypes.length > 0} aria-describedby="resubmit-help" onClick={() => openConfirmation({ type: 'resubmit' })} className="ga-btn-primary mt-3 w-full">Resubmit for review</button></>}
-              {!((canReviewSelected && ['PENDING', 'FOR_VALIDATION'].includes(selected.status)) || ((isFacilitator || canReview) && selected.status === 'NEEDS_CORRECTION')) && <p className="mt-2 text-sm leading-6 text-muted-copy">{canReview && selected.submittedById === session.user.userId && ['PENDING', 'FOR_VALIDATION'].includes(selected.status) ? 'You submitted this enrollment. Another authorized reviewer must complete the review.' : selected.status === 'APPROVED' ? 'Enrollment review is complete. Admin handles distribution allocation and scheduling.' : selected.status === 'REJECTED' ? 'This application was not approved. Refer to the review notes for the reason.' : selected.status === 'NEEDS_CORRECTION' ? 'Waiting for corrected documents and resubmission.' : 'No review action is available in the current status.'}</p>}
+              {canResubmit && selected.status === 'NEEDS_CORRECTION' && <><p className="mt-2 text-sm leading-6 text-muted-copy">Admin or Barangay staff must replace rejected documents. A submitted replacement can return for review; DSWD accepts it during validation. Resubmission requires a different reviewer.</p><button type="button" onClick={() => onNavigate(beneficiaryLink(selected.beneficiaryId))} className="ga-btn-secondary mt-4 w-full">{isDswd ? 'Review beneficiary documents' : 'Correct beneficiary documents'}</button><p id="resubmit-help" className="mt-3 text-sm leading-6 text-copy">{missingSubmissionTypes.length ? `Upload or replace: ${missingSubmissionTypes.map(item => item.label).join(', ')}.` : 'Required documents are present. Check the correction note before resubmitting.'}</p><button type="button" disabled={reviewBusy || missingSubmissionTypes.length > 0} aria-describedby="resubmit-help" onClick={() => openConfirmation({ type: 'resubmit' })} className="ga-btn-primary mt-3 w-full">Resubmit for review</button></>}
+              {!((canReviewSelected && ['PENDING', 'FOR_VALIDATION'].includes(selected.status)) || (canResubmit && selected.status === 'NEEDS_CORRECTION')) && <p className="mt-2 text-sm leading-6 text-muted-copy">{canReview && selected.submittedById === session.user.userId && ['PENDING', 'FOR_VALIDATION'].includes(selected.status) ? 'You submitted this enrollment. Another authorized reviewer must complete the review.' : selected.status === 'APPROVED' ? 'Enrollment review is complete. Admin handles distribution allocation and scheduling.' : selected.status === 'REJECTED' ? 'This application was not approved. Refer to the review notes for the reason.' : selected.status === 'NEEDS_CORRECTION' ? 'Waiting for corrected documents and resubmission.' : 'No review action is available in the current status.'}</p>}
             </section>
           </div>}</aside>}
         </div>
       )}
 
       {confirmation && <ConfirmationDialog open error={actionError} confirmDisabled={!confirmationAllowed || Boolean(busyAction)} title={confirmationContent[0]} description={confirmationContent[1]} actionLabel={confirmationContent[2]} destructive={confirmationContent[3]} reasonLabel={confirmationContent[4]} onCancel={() => setConfirmation(null)} onConfirm={confirmAction} />}
-      {previewDocument && selected && <BeneficiaryDocumentPreview key={`${selected.enrollmentId}:${previewDocument.documentId}`} document={previewDocument} beneficiaryId={selected.beneficiaryId} token={session.accessToken} onSessionExpired={onSessionExpired} onClose={() => setPreviewDocument(null)} />}
+      {previewDocument && selected && <BeneficiaryDocumentPreview key={`${selected.enrollmentId}:${previewDocument.documentId}`} document={previewDocument} beneficiaryId={selected.beneficiaryId} enrollmentId={selected.program.officeId && (officeStaff || role === 'SYSTEM_ADMIN') ? selected.enrollmentId : undefined} token={session.accessToken} onSessionExpired={onSessionExpired} onClose={() => setPreviewDocument(null)} />}
     </DashboardShell>
   )
 }

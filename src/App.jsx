@@ -4,7 +4,7 @@ import { StaffShellContext } from './components/layout/staff-shell-context.js'
 import HomePage from './pages/HomePage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 import { NotFoundPage, PrivacyPage, SessionExpiredPage } from './pages/SystemPages.jsx'
-import { clearStaffSession, getDashboardNavigation, getStoredStaffSession, renewStaffSession, requestStaffLogout } from './auth/staffAuth.js'
+import { clearStaffSession, getDashboardNavigation, getStoredStaffSession, isOfficeStaff, renewStaffSession, requestStaffLogout } from './auth/staffAuth.js'
 import { watchStaffSession } from './auth/staff-session.js'
 import { toast } from 'sonner'
 import { accountReturnPath } from './auth/account-return-path.js'
@@ -17,6 +17,8 @@ const ReportsAuditPage = lazy(() => import('./pages/ReportsAuditPage.jsx'))
 const BurialVerificationPage = lazy(() => import('./pages/BurialVerificationPage.jsx'))
 const AdminStaffSecurityPage = lazy(() => import('./pages/AdminStaffSecurityPage.jsx'))
 const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
+const OfficeWorkspacePage = lazy(() => import('./pages/OfficeWorkspacePage.jsx'))
+const OfficeAdministrationPage = lazy(() => import('./pages/OfficeAdministrationPage.jsx'))
 const FacilitatorOperationsPage = lazy(() => import('./pages/FacilitatorOperationsPage.jsx'))
 const BeneficiaryManagementPage = lazy(() => import('./pages/BeneficiaryManagementPage.jsx'))
 const ProfileChangeRequestsPage = lazy(() => import('./pages/ProfileChangeRequestsPage.jsx'))
@@ -42,6 +44,8 @@ const schedulerPaths = ['/admin/distribution-scheduler', '/facilitator/schedules
 const queuePaths = ['/admin/schedules', '/facilitator/queue', '/dswd/schedules', ...schedulerPaths]
 const staffPaths = new Set(['/dashboard', '/account', '/assistant', '/manual-verification', FACE_CLAIM_VERIFICATION_PATH, '/burial-referrals', '/admin/staff-security', '/admin/administration', ...queuePaths, '/admin/verify-claims', '/dswd/verify-claims', '/notifications', '/help-cases', '/service-review', '/biometrics', '/facilitator/qr-verification', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/reports', '/audit-logs', '/beneficiaries', '/enrollments', '/programs', '/distributions/manage'])
 const staffPathsWithoutAssistant = new Set(['/service-review', '/notifications', '/dswd/live-dashboard', '/dswd/ledger', '/claim-accountability', '/admin/verify-claims', '/dswd/verify-claims', '/facilitator/queue', '/facilitator/qr-verification', FACE_CLAIM_VERIFICATION_PATH])
+staffPaths.add('/admin/offices')
+staffPaths.add('/office/cash')
 
 const publicTitles = {
   '/': 'Assistance information', '/privacy': 'Privacy notice', '/login': 'Staff sign in',
@@ -135,8 +139,17 @@ function App() {
 
   let page = path === '/' ? <HomePage /> : <NotFoundPage />
   const session = getStoredStaffSession()
+  const navigation = session.user ? getDashboardNavigation(session.user.role) : []
+  const outsideOfficeWorkspace = isOfficeStaff(session.user?.role) && staffPaths.has(path) &&
+    path !== '/account' && !navigation.some(item => item.href === path)
 
-  if (path === '/privacy') {
+  if (outsideOfficeWorkspace) {
+    page = <section className="ga-card mx-auto max-w-lg p-6">
+      <h1 className="ga-page-title">Office workspace access</h1>
+      <p className="ga-page-copy">This page is outside your assigned workspace.</p>
+      <button type="button" className="ga-btn-primary mt-4" onClick={() => navigate('/dashboard')}>Return to office workspace</button>
+    </section>
+  } else if (path === '/privacy') {
     page = <PrivacyPage />
   } else if (path === '/verify/burial') {
     page = <Suspense fallback={<PageLoader />}><BurialVerificationPage /></Suspense>
@@ -183,6 +196,10 @@ function App() {
     page = <Suspense fallback={<PageLoader />}><TotpVerificationPage credentials={pendingLogin} onBackToLogin={backToLogin} onVerified={finishAuthentication} /></Suspense>
   } else if (path === '/totp-setup') {
     page = <Suspense fallback={<PageLoader />}><TotpSetupPage onAuthenticated={finishAuthentication} onBackToLogin={backToLogin} /></Suspense>
+  } else if (path === '/admin/offices') {
+    page = session.accessToken && session.user ? <OfficeAdministrationPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} /> : <SessionExpiredPage onLogin={backToLogin} />
+  } else if (path === '/office/cash' || (path === '/dashboard' && isOfficeStaff(session.user?.role))) {
+    page = session.accessToken && session.user ? <OfficeWorkspacePage key={path} cash={path === '/office/cash'} session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} /> : <SessionExpiredPage onLogin={backToLogin} />
   } else if (path === '/dashboard') {
     page = session.accessToken && session.user ? (
       <DashboardPage session={session} onLogout={logout} onNavigate={navigate} onSessionExpired={expireSession} />
@@ -332,7 +349,6 @@ function App() {
       dismiss: () => toast.dismiss(notice),
     })
   }, [isStaffPage, session.accessToken, expireSession])
-  const navigation = isStaffPage ? getDashboardNavigation(session.user.role) : []
   const navigationItem = navigation.flatMap((item) => item.children ?? [item]).find((item) => item.href === path)
   const shellDetails = pageDetails?.currentPath === path ? pageDetails : null
   const pageTitle = shellDetails?.pageTitle ?? navigationItem?.label ?? 'Staff workspace'
@@ -345,7 +361,7 @@ function App() {
     <AppLayout>
       {isStaffPage ? (
         <Suspense fallback={<PageLoader label="Loading staff workspace..." />}>
-          <DashboardShell breadcrumbs={shellDetails?.breadcrumbs ?? ['Operations', pageTitle]} currentPath={path} distributionId={shellDetails?.distributionId} onLogout={logout} onNavigate={navigate} pageTitle={pageTitle} showAssistant={shellDetails?.showAssistant ?? !staffPathsWithoutAssistant.has(path)} user={session.user}>
+          <DashboardShell breadcrumbs={shellDetails?.breadcrumbs ?? ['Operations', pageTitle]} currentPath={path} distributionId={shellDetails?.distributionId} onLogout={logout} onNavigate={navigate} pageTitle={pageTitle} showAssistant={!isOfficeStaff(session.user?.role) && (shellDetails?.showAssistant ?? !staffPathsWithoutAssistant.has(path))} user={session.user}>
             <StaffShellContext.Provider key={route.path + route.search} value={setPageDetails}>
               <Suspense fallback={<ContentLoader title={loadingTitle} />}>{page}</Suspense>
             </StaffShellContext.Provider>
