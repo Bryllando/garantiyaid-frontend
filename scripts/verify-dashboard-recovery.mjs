@@ -63,6 +63,7 @@ async function contextFor(role = 'SYSTEM_ADMIN', failure = '') {
       : path === '/dashboard/overview' ? { overview: role === 'BARANGAY_FACILITATOR' ? { ...overview, scope: { global: false, barangayId: 'fixture-barangay' } } : overview }
       : path === '/distributions' ? { distributions: [], pagination: { total: 0, totalPages: 1 } }
       : path === '/enrollments' ? { enrollments: [], pagination: { total: 0, totalPages: 1 } }
+      : path === '/audit-logs' ? { auditLogs: [], pagination: { total: 0, totalPages: 1 } }
       : path === '/staff-notifications' ? { notifications: [], unreadCount: 0, pagination: { total: 0, totalPages: 1 } }
       : null
     if (!data) { errors.push(`Unhandled API: ${path}`); return route.abort() }

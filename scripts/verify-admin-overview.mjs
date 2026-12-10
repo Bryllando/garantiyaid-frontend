@@ -46,7 +46,8 @@ try {
         const rows = empty ? [] : pending ? [enrollment] : [{ ...enrollment, enrollmentId: 'review-2', status: 'FOR_VALIDATION', submittedById: 'another-staff', createdAt: '2026-11-16T23:45:00+08:00', beneficiary: { firstName: 'Alexandra Maria Victoria', lastName: 'Dela Cruz' }, program: { programName: 'Emergency assistance for families in crisis situations' } }]
         data = { enrollments: rows, pagination: { total: rows.length } }
       }
-    } else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination: { total: 0 } }
+    } else if (path === '/audit-logs') data = { auditLogs: [], pagination: { total: 0 } }
+    else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination: { total: 0 } }
     else { unexpected.push(path); return route.abort() }
     return route.fulfill({ json: { success: true, data } })
   })
@@ -76,7 +77,7 @@ try {
   assert.equal(links.get('View draft distributions'), '/distributions/manage?status=DRAFT')
   assert.equal(links.get('View open distributions'), '/distributions/manage?status=OPEN')
   assert.equal(links.get('View all enrollments'), '/enrollments')
-  assert.deepEqual(readEnrollmentLocation(new URL(links.get('View submission for Maria Santos'), 'http://localhost').search), { filters: { search: '', status: 'PENDING', programId: '' }, page: 1, selectedId: 'review-1' })
+  assert.deepEqual(readEnrollmentLocation(new URL(links.get('View submission for Maria Santos'), 'http://localhost').search), { filters: { search: '', status: 'PENDING', programId: '', barangayId: '' }, page: 1, selectedId: 'review-1' })
   assert.equal(links.get('Resume setup for Community assistance — November distribution'), '/distributions/manage?event=draft-1')
   assert.equal(links.get('Review allocations'), '/distributions/manage')
   assert.equal(readReportScope(new URL(links.get('Review verification reports'), 'http://localhost').search).type, 'ANOMALIES')

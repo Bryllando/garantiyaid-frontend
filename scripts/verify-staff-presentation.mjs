@@ -79,6 +79,7 @@ try {
       else if (path === '/distributions/event-1/reconciliation') data = { reconciliation: { readyToClose: true, ledgerBalanced: true, deliveryMode: 'SIMULATED_WALLET', expectedWalletCreditedAmount: 7500, netCreditedAmount: 7500, completedBenefitCreditCount: 5, reversedBenefitCreditCount: 0, exceptions: [] }, simulation: {} }
       else if (path === '/distributions/event-1/schedules') data = { schedules: [{ scheduleId: 'schedule-1', beneficiary, queueNumber: 1, status: 'SCHEDULED', assignmentMethod: 'STAFF', slot: { sessionLabel: 'Morning session', slotStart: '2026-10-21T00:00:00Z', slotEnd: '2026-10-21T04:00:00Z', location: 'Barangay Hall' } }], summary: { countsByStatus: { SCHEDULED: 1 }, matchingScheduleCount: 1 }, pagination }
       else if (path === '/enrollments') data = { enrollments: [], pagination: { ...pagination, total: 0 } }
+      else if (path === '/audit-logs') data = { auditLogs: [], pagination: { ...pagination, total: 0 } }
       else if (path === '/staff-notifications') data = { notifications: [], unreadCount: 0, pagination: { ...pagination, total: 0 } }
       else { unhandled.add(path); return route.fulfill({ status: 404, json: { message: `Missing fixture: ${path}` } }) }
       await route.fulfill({ json: { data } })

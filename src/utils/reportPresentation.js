@@ -268,7 +268,9 @@ export function auditActionTone({ action = '', details }) {
 export function auditDocument(exported, filters, user) {
   return {
     title: 'Audit logs', kind: 'AUDIT', generatedAt: exported.generatedAt,
-    metadata: [['Action', filters.action || 'All actions'], ['Entity', filters.entityAffected || 'All entities'],
+    metadata: [
+      ...(filters.activity === 'changes' ? [['Activity', 'Record changes']] : []),
+      ['Action', filters.action || 'All actions'], ['Entity', filters.entityAffected || 'All entities'],
       ...[['Staff member', filters.staffSearch], ['Beneficiary', filters.beneficiarySearch], ['Distribution', filters.distributionSearch]].filter(([, value]) => value),
       ['Date coverage', `${filters.dateFrom || 'Start of records'} to ${filters.dateTo || 'Latest records'}`], ['Prepared by', [user.fullName, user.employeeId].filter(Boolean).join(' / ')], ['Generated', formatReportDate(exported.generatedAt)]],
     sections: [

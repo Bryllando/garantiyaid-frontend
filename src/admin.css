@@ -74,6 +74,9 @@
 .ga-admin-register > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 64px; padding: 10px 20px; border-bottom: 1px solid var(--color-line); background: var(--staff-heading-surface); }
 .ga-admin-register h2 { display: flex; align-items: center; gap: 10px; color: var(--color-brand-navy); font-size: 1rem; line-height: 1.5; font-weight: 650; }
 .ga-admin-register h2 > svg { flex-shrink: 0; color: var(--color-brand-blue); }
+.ga-admin-register.ga-recent-record-changes { border-top: 3px solid var(--color-brand-blue); }
+.ga-recent-record-changes > header { background: var(--color-info-soft); }
+@media (width < 640px) { .ga-recent-record-changes > header { display: none; } }
 .ga-admin-register-note { padding: 10px 16px; border-bottom: 1px solid var(--color-line); color: var(--color-copy); font-size: .8125rem; line-height: 1.5; }
 .ga-admin-register li > .ga-admin-link { flex-shrink: 0; }
 .ga-admin-guide { background: white; border: 1px solid var(--color-line); border-radius: var(--staff-panel-radius); }

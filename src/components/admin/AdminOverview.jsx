@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react'
-import { getAuthErrorMessage, isSessionExpiredError, requestEnrollmentList } from '../../auth/staffAuth.js'
+import { getAuthErrorMessage, isSessionExpiredError, requestAuditLogs, requestEnrollmentList, STAFF_ROLE_LABELS } from '../../auth/staffAuth.js'
+import { auditChangeDetails, auditChangesPath, humanizeAuditKey } from '../../utils/auditChanges.js'
+import { AuditChangeSummary } from '../ui/AuditChange.jsx'
 import { Skeleton } from '../ui/skeleton.jsx'
 import { Icon } from '../ui/icon.jsx'
 import { OverviewEmptyState, OverviewUpdate } from '../ui/overview.jsx'
@@ -7,6 +9,7 @@ import { OverviewEmptyState, OverviewUpdate } from '../ui/overview.jsx'
 const number = new Intl.NumberFormat('en-PH')
 const money = new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' })
 const date = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Manila' })
+const changeDate = new Intl.DateTimeFormat('en-PH', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Manila' })
 
 function formatDate(value) {
   if (!value) return null
@@ -20,6 +23,59 @@ function Link({ href, children, onNavigate, className = 'ga-admin-link' }) {
     event.preventDefault()
     onNavigate(href)
   }}>{children}</a>
+}
+
+function RecentRecordChanges({ token, reloadCount, onNavigate, onSessionExpired }) {
+  const [result, setResult] = useState(null)
+
+  useEffect(() => {
+    let active = true
+    requestAuditLogs(token, { activity: 'changes', pageSize: 3 })
+      .then(({ auditLogs }) => { if (active) setResult({ logs: auditLogs }) })
+      .catch(error => {
+        if (!active) return
+        if (isSessionExpiredError(error)) return onSessionExpired()
+        setResult({ error: true })
+      })
+    return () => { active = false }
+  }, [token, reloadCount, onSessionExpired])
+
+  const latest = result?.logs?.[0]
+  return <section className="ga-admin-register ga-recent-record-changes mt-4" aria-label="Recent record changes">
+    <Link onNavigate={onNavigate} href={auditChangesPath} className="flex min-h-11 items-center gap-3 px-4 py-3 text-brand-blue focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue sm:hidden">
+      <Icon name="pen" className="size-4 shrink-0" />
+      <span className="min-w-0 grow">
+        <span className="block text-sm font-bold text-brand-navy">Recent record changes</span>
+        <span className="block wrap-break-word text-xs text-copy" role="status">
+          {latest ? humanizeAuditKey(latest.action) : result?.error ? 'Recent changes could not be loaded.' : result ? 'No record changes yet' : 'Loading recent changes…'}
+        </span>
+      </span>
+      <Icon name="arrowRight" className="size-4 shrink-0" />
+    </Link>
+    <header>
+      <h2><Icon name="pen" />Recent record changes</h2>
+      <Link onNavigate={onNavigate} href={auditChangesPath}>View record changes<Icon name="arrowRight" className="size-4" /></Link>
+    </header>
+    <div className="hidden sm:block">
+    {!result ? <div className="px-4 py-3" aria-label="Loading recent record changes"><Skeleton className="h-10" /></div>
+      : result.error ? <p className="px-4 py-3 text-sm text-copy" role="status">Recent changes could not be loaded. Use Refresh to try again.</p>
+      : result.logs.length === 0 ? <p className="px-4 py-3 text-sm text-copy">No record changes have been logged yet.</p>
+      : <ul className="grid divide-y divide-line lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+        {result.logs.map(log => {
+          const change = auditChangeDetails(log)
+          const role = STAFF_ROLE_LABELS[log.user?.role]
+          return <li key={log.auditId} className="min-w-0 px-4 py-3 lg:px-5">
+            <p className="wrap-break-word text-sm font-bold text-ink">{humanizeAuditKey(log.action)}</p>
+            <p className="mt-1 wrap-break-word text-xs leading-5 text-muted-copy">
+              {log.user?.fullName ?? humanizeAuditKey(log.actorType)}{role && ` · ${role}`}
+            </p>
+            <time dateTime={log.createdAt} className="text-xs text-muted-copy">{changeDate.format(new Date(log.createdAt))} PHT</time>
+            {(change.fields.length > 0 || change.transition) && <div className="mt-2"><AuditChangeSummary {...change} limit={2} /></div>}
+          </li>
+        })}
+      </ul>}
+    </div>
+  </section>
 }
 
 export default function AdminOverview({ session, overview, draftEvents, draftError, draftLoading, liveStatus, reloadCount, onRefresh, refreshDisabled, onNavigate, onSessionExpired }) {
@@ -58,6 +114,7 @@ export default function AdminOverview({ session, overview, draftEvents, draftErr
       <button type="button" className="ga-btn-secondary" onClick={onRefresh} disabled={refreshDisabled}><Icon name="reset" className="size-4" />Refresh</button>
     </header>
     <OverviewUpdate generatedAt={overview.generatedAt} liveStatus={liveStatus} />
+    <RecentRecordChanges token={session.accessToken} reloadCount={reloadCount} onNavigate={onNavigate} onSessionExpired={onSessionExpired} />
 
     <div className="ga-overview-work">
       <section className="ga-admin-register" aria-labelledby="admin-review-heading">

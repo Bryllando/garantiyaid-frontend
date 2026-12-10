@@ -5,10 +5,12 @@ import DistributionStatusReport from '../components/dswd/DistributionStatusRepor
 import ProgramBeneficiaryReport from '../components/dswd/ProgramBeneficiaryReport.jsx'
 import { readReportScope, reportDateHelp, reportLocation, reportQuestions, reportStatuses, reportTypes } from '../utils/reportScope.js'
 import { Icon } from '../components/ui/icon.jsx'
+import { AuditChangeBadge, AuditChangeSummary } from '../components/ui/AuditChange.jsx'
 import { Skeleton, SkeletonRows } from '../components/ui/skeleton.jsx'
 import { LoadingLabel } from '../components/ui/spinner.jsx'
 import { OverviewEmptyState } from '../components/ui/overview.jsx'
 import { auditActionTone, auditDocument, formatReportMoney, reportCoverage, reportDefinition, reportDocument, reportExplanation, reportFinding } from '../utils/reportPresentation.js'
+import { auditChangeDetails, auditChangesPath, humanizeAuditKey } from '../utils/auditChanges.js'
 import {
   getAuthErrorMessage,
   isOfficeStaff,
@@ -20,6 +22,7 @@ import {
   requestDistributionCsv,
   requestReportSnapshot,
   requestAuditExport,
+  STAFF_ROLE_LABELS,
 } from '../auth/staffAuth.js'
 
 const authorizedRoles = new Set(['SYSTEM_ADMIN', 'DSWD_STAFF', ...OFFICE_STAFF_ROLES])
@@ -429,6 +432,8 @@ function Pagination({ pagination, onPage, disabled = false }) {
 function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search }) {
   const params = new URLSearchParams(search)
   const flagsOnly = params.get('view') === 'flags'
+  const changesOnly = !flagsOnly && params.get('activity') === 'changes'
+  const activity = changesOnly ? 'changes' : undefined
   const emptyFilters = { action: flagsOnly ? auditFlagAction : '', staffSearch: '', beneficiarySearch: '', distributionSearch: '', entityAffected: '', dateFrom: '', dateTo: '' }
   const [draft, setDraft] = useState(() => ({
     ...emptyFilters,
@@ -463,7 +468,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
       if (pending) return
       pending = true
       try {
-        const result = await requestAuditLogs(session.accessToken, { ...auditFilters(filters), page, pageSize: 15 })
+        const result = await requestAuditLogs(session.accessToken, { ...auditFilters(filters), activity, page, pageSize: 15 })
         if (!active) return
         setData(result)
         setSelectedLog(current => {
@@ -500,7 +505,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', checkForUpdates)
     }
-  }, [filters, onSessionExpired, page, session.accessToken])
+  }, [activity, filters, onSessionExpired, page, session.accessToken])
 
   function applyFilters(event) {
     event.preventDefault()
@@ -534,9 +539,9 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
     setIsDownloadingPdf(true)
     setPdfError('')
     try {
-      const exported = await requestAuditExport(session.accessToken, auditFilters(filters))
+      const exported = await requestAuditExport(session.accessToken, { ...auditFilters(filters), activity })
       const { createReportPdf, downloadReportPdf } = await import('../utils/reportPdf.js')
-      const blob = await createReportPdf(auditDocument(exported, filters, session.user))
+      const blob = await createReportPdf(auditDocument(exported, { ...filters, activity }, session.user))
       if (serial === exportSerial.current) downloadReportPdf(blob, 'AUDIT', exported.generatedAt)
     } catch (issue) {
       if (serial !== exportSerial.current) return
@@ -563,11 +568,13 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
   const reviewedOnPage = logs.filter(log => log.flagReview).length
   const appliedFilterCount = Object.entries(filters).filter(([key, value]) => value && (!flagsOnly || key !== 'action')).length
   const summary = [
-    ['Matching records', data?.pagination.total ?? 0],
+    [changesOnly ? 'Matching record changes' : 'Matching records', data?.pagination.total ?? 0],
     ...(flagsOnly
       ? [['Needs review on page', logs.length - reviewedOnPage], ['Reviewed on page', reviewedOnPage]]
-      : [['System actions on page', logs.filter(log => log.actorType === 'SYSTEM').length],
-        ['Report actions on page', logs.filter(log => log.entityAffected === 'REPORT').length]]),
+      : changesOnly ? []
+        : [['Record changes on page', logs.filter(log => log.isRecordChange).length],
+          ['System actions on page', logs.filter(log => log.actorType === 'SYSTEM').length],
+          ['Report actions on page', logs.filter(log => log.entityAffected === 'REPORT').length]]),
   ]
 
   return (
@@ -584,9 +591,14 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
       </header>
 
       <div className="mt-4 flex flex-col gap-2 border-b border-line sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-        <nav className="flex gap-1" aria-label="Audit views">
-          {[['/audit-logs', 'Activity', !flagsOnly], ['/audit-logs?view=flags', 'Review flags', flagsOnly]].map(([href, label, selectedView]) => (
-            <a key={href} href={href} className={`inline-flex min-h-12 items-center rounded-t-lg border-b-2 px-4 text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue ${selectedView ? 'border-brand-blue bg-info-soft text-brand-blue' : 'border-transparent text-copy hover:bg-slate-100'}`} aria-current={selectedView ? 'page' : undefined} onClick={event => {
+        <nav className="flex flex-wrap gap-1" aria-label="Audit views">
+          {[
+            ['/audit-logs', 'Activity', !flagsOnly && !changesOnly],
+            [auditChangesPath, 'Record changes', changesOnly],
+            ['/audit-logs?view=flags', 'Review flags', flagsOnly],
+          ].map(([href, label, selectedView]) => (
+            <a key={href} href={href} className={`inline-flex min-h-12 items-center rounded-t-lg border-b-2 px-2 text-sm font-bold focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand-blue sm:px-4 ${selectedView ? 'border-brand-blue bg-info-soft text-brand-blue' : 'border-transparent text-copy hover:bg-slate-100'}`} aria-current={selectedView ? 'page' : undefined} onClick={event => {
+              if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
               event.preventDefault()
               onNavigate(href)
             }}>{label}</a>
@@ -596,7 +608,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
       </div>
 
       <form onSubmit={applyFilters} className="ga-card mt-5 p-4 sm:p-5" aria-label="Audit log filters">
-        <h2 className="sr-only text-base font-extrabold text-ink sm:not-sr-only">Filter {flagsOnly ? 'review flags' : 'activity'}</h2>
+        <h2 className="sr-only text-base font-extrabold text-ink sm:not-sr-only">Filter {flagsOnly ? 'review flags' : changesOnly ? 'record changes' : 'activity'}</h2>
         {flagsOnly && <p className="mt-1 text-sm text-muted-copy">Three allocation cancellations in one distribution on the same Philippine calendar day create a review flag.</p>}
         <button type="button" aria-expanded={filtersExpanded} aria-controls="audit-filter-fields" onClick={() => setFiltersExpanded(current => !current)}
           className="flex min-h-11 w-full items-center justify-between rounded-lg px-1 text-left text-sm font-bold text-ink focus-visible:outline-2 focus-visible:outline-brand-blue sm:hidden">
@@ -652,7 +664,7 @@ function AuditLogsPage({ session, onLogout, onNavigate, onSessionExpired, search
             <Icon name={refreshError ? 'info' : 'clock'} className="size-4 shrink-0" />{refreshError ? 'Refresh unavailable. Last checked at ' : 'Live refresh on. Last checked at '}{auditCheckTime.format(lastCheckedAt)} PHT
           </p>}
         </div>
-        <AuditTable logs={logs} flagsOnly={flagsOnly} onViewDetails={setSelectedLog} />
+        <AuditTable logs={logs} flagsOnly={flagsOnly} changesOnly={changesOnly} onViewDetails={setSelectedLog} />
         <Pagination pagination={data.pagination} disabled={isDownloadingPdf} onPage={(nextPage) => { setIsLoading(true); setPage(nextPage) }} />
       </>}
       {selectedLog && <AuditDetailDialog key={selectedLog.auditId} log={selectedLog} canReview={session.user.role === 'SYSTEM_ADMIN'}
@@ -669,19 +681,19 @@ function AuditSearchInput({ label, name, placeholder, draft, setDraft }) {
   </div>
 }
 
-function AuditTable({ logs, flagsOnly, onViewDetails }) {
-  if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title={flagsOnly ? 'No review flags found' : 'No audit records found'}><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
+function AuditTable({ logs, flagsOnly, changesOnly, onViewDetails }) {
+  if (logs.length === 0) return <section className="ga-card mt-5"><OverviewEmptyState icon="audit" title={flagsOnly ? 'No review flags found' : changesOnly ? 'No matching record changes' : 'No audit records found'}><p>Change the filters to review a different set of actions.</p></OverviewEmptyState></section>
 
   return (
     <section className="ga-card mt-4 overflow-hidden" aria-labelledby="audit-records-heading">
       <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-3 border-b border-line px-4 py-3 sm:px-5">
-        <h2 id="audit-records-heading" className="text-base font-extrabold text-ink">{flagsOnly ? 'Flagged activity' : 'Audit activity'}</h2>
+        <h2 id="audit-records-heading" className="text-base font-extrabold text-ink">{flagsOnly ? 'Flagged activity' : changesOnly ? 'Record changes' : 'Audit activity'}</h2>
         {!flagsOnly && <ul className="flex flex-wrap gap-1.5" aria-label="Action color key">
           {Object.keys(auditTones).map(tone => <li key={tone}><AuditToneBadge tone={tone} /></li>)}
         </ul>}
       </header>
       <ul className="divide-y divide-line md:hidden" aria-label="Audit log records">
-        {logs.map((log) => <li key={log.auditId} className="px-4 py-3 sm:px-5">
+        {logs.map((log) => <li key={log.auditId} className={`border-l-4 px-4 py-3 sm:px-5 ${log.isRecordChange ? 'border-l-brand-blue bg-info-soft/40' : 'border-l-transparent'}`}>
           <AuditAction log={log} />
           <p className="mt-2 break-words text-sm font-bold text-ink">{auditActor(log)}{log.user?.employeeId && <span className="ml-2 text-xs font-medium text-muted-copy">{log.user.employeeId}</span>}</p>
           <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
@@ -700,8 +712,8 @@ function AuditTable({ logs, flagsOnly, onViewDetails }) {
             <tr>{['Recorded', 'Actor', 'Action', 'Entity', 'Details'].map(label => <th key={label} scope="col" className={`px-4 py-2.5 ${label === 'Details' ? 'text-right' : ''}`}>{label}</th>)}</tr>
           </thead>
           <tbody className="divide-y divide-line">
-            {logs.map((log) => <tr key={log.auditId} className="hover:bg-slate-50/70">
-              <td className="px-4 py-2.5 text-xs leading-5 tabular-nums text-muted-copy">{formatDate(log.createdAt)}</td>
+            {logs.map((log) => <tr key={log.auditId} className={log.isRecordChange ? 'bg-info-soft/40 hover:bg-info-soft/70' : 'hover:bg-slate-50/70'}>
+              <td className={`border-l-4 px-4 py-2.5 text-xs leading-5 tabular-nums text-muted-copy ${log.isRecordChange ? 'border-l-brand-blue' : 'border-l-transparent'}`}>{formatDate(log.createdAt)}</td>
               <td className="px-4 py-2.5">
                 <p className="break-words font-bold text-ink">{auditActor(log)}</p>
                 {log.user?.employeeId && <p className="mt-0.5 break-words text-xs text-muted-copy">{log.user.employeeId}</p>}
@@ -727,8 +739,13 @@ function AuditToneBadge({ tone, children }) {
 }
 
 function AuditAction({ log }) {
+  const change = log.isRecordChange ? auditChangeDetails(log) : null
   return <div>
-    <AuditToneBadge tone={auditActionTone(log)}>{auditActionLabel(log.action)}</AuditToneBadge>
+    <div className="flex flex-wrap items-center gap-1.5">
+      <AuditToneBadge tone={auditActionTone(log)}>{auditActionLabel(log.action)}</AuditToneBadge>
+      {change && <AuditChangeBadge />}
+    </div>
+    {change && (change.fields.length > 0 || change.transition) && <div className="mt-1.5"><AuditChangeSummary {...change} /></div>}
     {log.action === auditFlagAction && <p className="mt-1 break-words text-sm text-muted-copy">
       {log.details?.distributionTitle} · {log.flagReview ? auditReviewLabel(log.flagReview.details?.outcome) : 'Needs review'}
     </p>}
@@ -762,21 +779,13 @@ const auditFieldLabels = new Map([
   ['cancellationCount', 'Cancellations when flagged'],
 ])
 
-function humanizeAuditKey(key) {
-  return key.replace(/([A-Z]+)([A-Z][a-z])/g, '$1 $2')
-    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
-    .replaceAll('_', ' ')
-    .toLowerCase()
-    .replace(/^./, letter => letter.toUpperCase())
-    .replace(/\b(id|ids|ip|uuid)\b/gi, match => match.toUpperCase())
-}
-
-function auditFields(log) {
+function auditFields(log, change) {
   const summary = []
   const technical = [['Audit entry ID', log.auditId], ['Record ID', log.recordId], ['Source IP', log.ipAddress]]
     .filter(([, value]) => value)
   for (const [key, value] of Object.entries(log.details ?? {})) {
     if (Array.isArray(log.details.changes) && ['changes', 'changedFields', 'previousStatus', 'allocationStatus'].includes(key)) continue
+    if (change && ((key === 'changedFields' && change.fields.length > 0) || change.transition?.keys.includes(key))) continue
     if (value == null || value === '' || (Array.isArray(value) && !value.length)) continue
     const label = humanizeAuditKey(key)
     const nested = Array.isArray(value) ? value.some(item => item !== null && typeof item === 'object') : typeof value === 'object'
@@ -810,8 +819,10 @@ function formatAuditField(key, value) {
 
 function AuditDetailDialog({ log, canReview, onClose, onNavigate, onSaveReview }) {
   const dialogRef = useRef(null)
-  const { summary, technical } = auditFields(log)
   const changes = Array.isArray(log.details?.changes) ? log.details.changes : []
+  const change = log.isRecordChange && changes.length === 0 ? auditChangeDetails(log) : null
+  const { summary, technical } = auditFields(log, change)
+  const role = STAFF_ROLE_LABELS[log.user?.role]
   useEffect(() => { dialogRef.current?.showModal() }, [])
 
   return (
@@ -819,12 +830,20 @@ function AuditDetailDialog({ log, canReview, onClose, onNavigate, onSaveReview }
       <div className="p-5 sm:p-7">
         <header className="flex items-start justify-between gap-4">
           <div className="min-w-0">
-            <AuditToneBadge tone={auditActionTone(log)} />
+            <div className="flex flex-wrap items-center gap-1.5">
+              <AuditToneBadge tone={auditActionTone(log)} />
+              {log.isRecordChange && <AuditChangeBadge />}
+            </div>
             <h2 id="audit-detail-title" className="mt-2 text-2xl font-extrabold text-ink">{auditActionLabel(log.action)}</h2>
-            <p className="mt-2 break-words text-sm leading-6 text-muted-copy">{auditActor(log)}{log.user?.employeeId ? ` (${log.user.employeeId})` : ''} · {formatDate(log.createdAt)}</p>
+            <p className="mt-2 break-words text-sm leading-6 text-muted-copy">{auditActor(log)}{log.user?.employeeId ? ` (${log.user.employeeId})` : ''}{role ? ` · ${role}` : ''} · {formatDate(log.createdAt)}</p>
           </div>
           <button type="button" onClick={() => dialogRef.current?.close()} aria-label="Close audit record" className="grid size-11 shrink-0 place-items-center rounded-lg border border-line text-copy transition-colors hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-brand-blue"><Icon name="close" /></button>
         </header>
+
+        {change && (change.fields.length > 0 || change.transition) && <section className="mt-5 rounded-xl border border-blue-200 bg-info-soft/60 p-4" aria-labelledby="audit-change-summary">
+          <h3 id="audit-change-summary" className="mb-2 text-sm font-bold text-brand-navy">{change.transition ? 'Status change' : 'Fields recorded in this update'}</h3>
+          <AuditChangeSummary {...change} limit={change.fields.length} />
+        </section>}
 
         <dl className="mt-5 divide-y divide-line rounded-xl border border-line px-4">
           <AuditDetail label="Entity" value={humanize(log.entityAffected)} />
